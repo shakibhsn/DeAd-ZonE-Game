@@ -1,0 +1,110 @@
+/* Dead Zone Side-Scroller - ডার্ক জম্বি থিম */
+
+.overlay {
+    -fx-background-color: rgba(8, 8, 10, 0.84);
+}
+
+.menu-title {
+    -fx-font-family: 'Impact';
+    -fx-font-size: 82px;
+    -fx-text-fill: #c0392b;
+    -fx-effect: dropshadow(gaussian, rgba(255, 0, 0, 0.55), 24, 0.35, 0, 0);
+}
+
+.sub-title {
+    -fx-font-size: 20px;
+    -fx-text-fill: #8a8a8a;
+}
+
+.panel-title {
+    -fx-font-family: 'Impact';
+    -fx-font-size: 58px;
+    -fx-text-fill: #c0392b;
+    -fx-effect: dropshadow(gaussian, rgba(255, 0, 0, 0.5), 18, 0.3, 0, 0);
+}
+
+.info-label {
+    -fx-font-size: 20px;
+    -fx-text-fill: #dddddd;
+}
+
+.stat-label {
+    -fx-font-size: 18px;
+    -fx-text-fill: #cccccc;
+}
+
+.highscore-label {
+    -fx-font-size: 22px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #f1c40f;
+}
+
+.hint-label {
+    -fx-font-size: 15px;
+    -fx-text-fill: #9a9a9a;
+}
+
+.help-key {
+    -fx-font-size: 17px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #f1c40f;
+}
+
+.help-text {
+    -fx-font-size: 17px;
+    -fx-text-fill: #dddddd;
+}
+
+.table-head {
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #c0392b;
+}
+
+.table-cell {
+    -fx-font-size: 17px;
+    -fx-text-fill: #e6e6e6;
+}
+
+.menu-button {
+    -fx-background-color: #2a1212;
+    -fx-text-fill: #eeeeee;
+    -fx-font-size: 19px;
+    -fx-font-weight: bold;
+    -fx-pref-width: 270px;
+    -fx-pref-height: 42px;
+    -fx-border-color: #8b1a1a;
+    -fx-border-width: 2px;
+    -fx-cursor: hand;
+}
+
+.menu-button:hover {
+    -fx-background-color: #7a1b1b;
+}
+
+.menu-button:pressed {
+    -fx-background-color: #4d0f0f;
+}
+
+.menu-button:disabled {
+    -fx-opacity: 0.45;
+}
+
+.name-field {
+    -fx-background-color: #1c1c20;
+    -fx-text-fill: #ffffff;
+    -fx-prompt-text-fill: #777777;
+    -fx-font-size: 18px;
+    -fx-border-color: #8b1a1a;
+    -fx-border-width: 2px;
+    -fx-pref-width: 200px;
+    -fx-pref-height: 40px;
+}
+
+.slider .track {
+    -fx-background-color: #3a2020;
+}
+
+.slider .thumb {
+    -fx-background-color: #c0392b;
+}

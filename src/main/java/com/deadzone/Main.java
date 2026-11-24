@@ -1,0 +1,160 @@
+package com.deadzone;
+
+import javafx.animation.AnimationTimer;
+import javafx.application.Application;
+import javafx.application.Platform;
+import javafx.scene.Scene;
+import javafx.scene.canvas.Canvas;
+import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.input.KeyCode;
+import javafx.scene.layout.StackPane;
+import javafx.stage.Stage;
+
+/**
+ * Main = উইন্ডো, গেম লুপ ও অবস্থা (state) পরিবর্তন। সব জোড়া লাগানোর জায়গা।
+ *  - Game: খেলার নিয়ম
+ *  - Ui: মেনু/বোতাম
+ *  - Hud: পর্দার তথ্য
+ *  - Input: কিবোর্ড/মাউস
+ */
+public class Main extends Application implements Ui.Actions {
+
+    private enum State { MENU, PLAYING, PAUSED, GAME_OVER }
+
+    private State state = State.MENU;
+
+    private final Input input = new Input();
+    private SoundManager sound;
+    private Game game;
+    private Ui ui;
+
+    @Override
+    public void start(Stage stage) {
+        Canvas canvas = new Canvas(Config.WIDTH, Config.HEIGHT);
+        GraphicsContext gc = canvas.getGraphicsContext2D();
+        gc.setImageSmoothing(false);   // পিক্সেল-আর্ট তীক্ষ্ণ থাকে
+
+        sound = new SoundManager();
+        game = new Game(sound);
+        ui = new Ui(this, sound);
+
+        StackPane root = new StackPane(canvas);
+        root.getChildren().addAll(ui.panes());
+        root.setFocusTraversable(true);
+
+        Scene scene = new Scene(root, Config.WIDTH, Config.HEIGHT);
+        scene.getStylesheets().add(Main.class.getResource("/style.css").toExternalForm());
+        ui.setScene(scene);
+        input.attach(scene);
+        input.setKeyListener(this::onKey);
+
+        stage.setTitle("Dead Zone - Side Scroller");
+        stage.setScene(scene);
+        stage.setResizable(false);
+        stage.show();
+
+        toMenu();
+        startGameLoop(gc);
+    }
+
+    // ESC/P = পজ, M = মিউট (খেলার সময় ও পজে)
+    private void onKey(KeyCode code) {
+        if (code == KeyCode.ESCAPE || code == KeyCode.P) {
+            if (state == State.PLAYING) {
+                state = State.PAUSED;
+                sound.pauseMusic();
+                ui.showPause();
+            } else if (state == State.PAUSED) {
+                resume();
+            }
+        } else if (code == KeyCode.M && (state == State.PLAYING || state == State.PAUSED)) {
+            sound.toggleMute();
+        }
+    }
+
+    private void startGameLoop(GraphicsContext gc) {
+        AnimationTimer timer = new AnimationTimer() {
+            private long lastTime = 0;
+
+            @Override
+            public void handle(long now) {
+                if (lastTime == 0) {
+                    lastTime = now;
+                    return;
+                }
+                double dt = (now - lastTime) / 1_000_000_000.0;
+                lastTime = now;
+                if (dt > 0.05) {
+                    dt = 0.05;
+                }
+
+                if (state == State.PLAYING) {
+                    game.update(dt, input);
+                    if (game.isOver()) {
+                        gameOver();
+                    }
+                }
+                render(gc);
+            }
+        };
+        timer.start();
+    }
+
+    private void render(GraphicsContext gc) {
+        game.draw(gc);
+        if (state != State.MENU) {
+            Hud.draw(gc, game, input, sound.isMuted(), state == State.PLAYING);
+        }
+    }
+
+    // =========================== Ui.Actions ===========================
+    @Override
+    public void start() {
+        input.clear();
+        game.reset(Settings.getDifficulty(), Leaderboard.bestScore());
+        state = State.PLAYING;
+        ui.hideAll();
+        sound.stopMusic();
+        sound.playMusic();
+    }
+
+    @Override
+    public void resume() {
+        input.clear();
+        state = State.PLAYING;
+        ui.hideAll();
+        sound.playMusic();
+    }
+
+    @Override
+    public void toMenu() {
+        state = State.MENU;
+        sound.stopMusic();
+        game.reset(Settings.getDifficulty(), Leaderboard.bestScore());   // পেছনে পরিষ্কার জগৎ
+        ui.showMenu();
+    }
+
+    @Override
+    public void quit() {
+        Platform.exit();
+    }
+
+    @Override
+    public void saveScore(String name) {
+        String clean = Leaderboard.cleanName(name);
+        Leaderboard.setLastName(clean);
+        Leaderboard.add(new Leaderboard.Entry(clean, game.getScore(), (int) game.getTime(),
+                game.getKills(), game.getWave()));
+    }
+
+    private void gameOver() {
+        state = State.GAME_OVER;
+        sound.stopMusic();
+        input.clear();
+        ui.showGameOver(game, Leaderboard.qualifies(game.getScore()));
+    }
+
+    public static void main(String[] args) {
+        launch(args);
+    }
+}
