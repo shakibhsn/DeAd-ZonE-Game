@@ -16,6 +16,8 @@ public class Bullet {
     private final double vy;
     private final int damage;
     private double life;
+    private int pierceLeft = 0;                                  // আরও কতজনকে ভেদ করতে পারবে
+    private final java.util.Set<Object> alreadyHit = new java.util.HashSet<>(); // যাদের ইতিমধ্যে লেগেছে (একই জম্বিকে দুবার নয়)
 
     public Bullet(double x, double y, double angle, double speed, int damage, double life) {
         this.x = x;
@@ -37,6 +39,27 @@ public class Bullet {
         life = life - dt;
     }
 
+    public void setPierce(int count) {
+        this.pierceLeft = count;
+    }
+
+    public boolean hasHit(Object target) {
+        return alreadyHit.contains(target);
+    }
+
+    /**
+     * কাউকে লাগার পর ডাকা হয়। আরও ভেদ করতে পারলে true (গুলি উড়তে থাকে), নইলে false (গুলি শেষ)।
+     * প্রতিবার ভেদ করলে ক্ষতি কমে না, তবে পাল্লা সীমিত থাকে।
+     */
+    public boolean registerHit(Object target) {
+        alreadyHit.add(target);
+        if (pierceLeft > 0) {
+            pierceLeft--;
+            return true;
+        }
+        return false;
+    }
+
     public boolean isExpired() {
         return life <= 0 || x < -50 || x > Config.LEVEL_WIDTH + 50 || y < -200 || y > Config.HEIGHT + 100;
     }
@@ -53,6 +76,10 @@ public class Bullet {
         return y;
     }
 
+    public double getVy() {
+        return vy;
+    }
+
     public double getVx() {
         return vx;
     }
@@ -62,20 +89,63 @@ public class Bullet {
      * (বেশি বেগে এক ফ্রেমে লাফিয়ে জম্বির ভেতর দিয়ে যাওয়া আটকাতে পথকে ৫ ভাগে ভেঙে দেখি)
      */
     public boolean hits(double rx, double ry, double rw, double rh) {
-        for (int i = 0; i <= 5; i++) {
-            double t = i / 5.0;
-            double px = previousX + (x - previousX) * t;
-            double py = previousY + (y - previousY) * t;
-            if (px >= rx && px <= rx + rw && py >= ry && py <= ry + rh) {
-                return true;
-            }
-        }
-        return false;
+        return sweepHit(rx, ry, rw, rh, 0) >= 0;
     }
 
-    /** পথ ব্লকের ভেতরে ঢুকেছে? */
-    public boolean hitsBlock(Block block) {
-        return !block.isOneWay() && hits(block.x, block.y, block.width, block.height);
+    /**
+     * আগের বিন্দু থেকে এখনকার বিন্দু পর্যন্ত সরলরেখা আয়তক্ষেত্রকে কখন ছুঁয়েছে?
+     * ফেরত দেয় 0..1 (0 = আগের বিন্দু, 1 = এখনকার বিন্দু); না ছুঁলে -1।
+     * নিখুঁত হিসাব (slab method), তাই বেশি গতিতেও পাতলা জম্বির ভেতর দিয়ে গুলি গলে যায় না।
+     * pad = আয়তক্ষেত্র সামান্য মোটা করা (গুলির নিজের আকারের জন্য)।
+     */
+    public double sweepHit(double rx, double ry, double rw, double rh, double pad) {
+        double minX = rx - pad;
+        double maxX = rx + rw + pad;
+        double minY = ry - pad;
+        double maxY = ry + rh + pad;
+        double dx = x - previousX;
+        double dy = y - previousY;
+
+        double tMin = 0;
+        double tMax = 1;
+
+        if (Math.abs(dx) < 1e-9) {
+            if (previousX < minX || previousX > maxX) {
+                return -1;
+            }
+        } else {
+            double t1 = (minX - previousX) / dx;
+            double t2 = (maxX - previousX) / dx;
+            tMin = Math.max(tMin, Math.min(t1, t2));
+            tMax = Math.min(tMax, Math.max(t1, t2));
+        }
+
+        if (Math.abs(dy) < 1e-9) {
+            if (previousY < minY || previousY > maxY) {
+                return -1;
+            }
+        } else {
+            double t1 = (minY - previousY) / dy;
+            double t2 = (maxY - previousY) / dy;
+            tMin = Math.max(tMin, Math.min(t1, t2));
+            tMax = Math.min(tMax, Math.max(t1, t2));
+        }
+
+        return tMin <= tMax ? tMin : -1;
+    }
+
+    /** পথ ব্লকে কখন ঢুকেছে (0..1), না ঢুকলে -1। একমুখী প্ল্যাটফর্ম গুলি আটকায় না। */
+    public double sweepBlock(Block block) {
+        return block.isOneWay() ? -1 : sweepHit(block.x, block.y, block.width, block.height, 0);
+    }
+
+    /** পথের t অংশের বিন্দু */
+    public double pointX(double t) {
+        return previousX + (x - previousX) * t;
+    }
+
+    public double pointY(double t) {
+        return previousY + (y - previousY) * t;
     }
 
     public void draw(GraphicsContext gc) {

@@ -29,6 +29,7 @@ public class LootBox {
     private final double x;
     private final double y;       // উপরের-বাম কোণ
     private boolean opened = false;
+    private boolean emergency = false;   // জরুরি ammo বাক্স (একসাথে একটাই থাকতে পারে)
     private double age = 0;
 
     public LootBox(Kind kind, double x, double surfaceY) {
@@ -39,6 +40,14 @@ public class LootBox {
 
     public Kind getKind() {
         return kind;
+    }
+
+    public boolean isEmergency() {
+        return emergency;
+    }
+
+    public void markEmergency() {
+        emergency = true;
     }
 
     public boolean isOpened() {

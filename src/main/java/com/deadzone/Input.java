@@ -17,6 +17,7 @@ public class Input {
 
     private boolean jumpPress;
     private boolean shotPress;
+    private boolean shotHeld;       // বাম-ক্লিক এখন চেপে ধরা (অটো অস্ত্রের জন্য)
     private boolean meleePress;
     private boolean reloadPress;
     private boolean interactPress;
@@ -32,10 +33,16 @@ public class Input {
 
         scene.setOnMouseMoved(event -> moveMouse(event.getX(), event.getY()));
         scene.setOnMouseDragged(event -> moveMouse(event.getX(), event.getY()));
+        scene.setOnMouseReleased(event -> {
+            if (event.getButton() == MouseButton.PRIMARY) {
+                shotHeld = false;
+            }
+        });
         scene.setOnMousePressed(event -> {
             moveMouse(event.getX(), event.getY());
             if (event.getButton() == MouseButton.PRIMARY) {
                 shotPress = true;
+                shotHeld = true;
             } else if (event.getButton() == MouseButton.SECONDARY) {
                 meleePress = true;
             }
@@ -73,8 +80,12 @@ public class Input {
             case E -> interactPress = true;
             case F -> meleePress = true;
             case Q -> cyclePress = true;
-            case DIGIT1 -> slotPress = 0;
+            case DIGIT1 -> slotPress = 0;   // 1..9 = অস্ত্রের স্লট (যতগুলো আছে ততগুলোই কাজ করে)
             case DIGIT2 -> slotPress = 1;
+            case DIGIT3 -> slotPress = 2;
+            case DIGIT4 -> slotPress = 3;
+            case DIGIT5 -> slotPress = 4;
+            case DIGIT6 -> slotPress = 5;
             default -> { }
         }
     }
@@ -87,11 +98,17 @@ public class Input {
         pressed.clear();
         jumpPress = false;
         shotPress = false;
+        shotHeld = false;
         meleePress = false;
         reloadPress = false;
         interactPress = false;
         cyclePress = false;
         slotPress = -1;
+    }
+
+    /** বাম-ক্লিক চেপে ধরা আছে? (শুধু অটো অস্ত্রে ব্যবহার হয়) */
+    public boolean shotHeld() {
+        return shotHeld;
     }
 
     public double getMouseX() {

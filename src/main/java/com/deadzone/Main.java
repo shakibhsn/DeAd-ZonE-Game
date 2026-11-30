@@ -6,6 +6,7 @@ import javafx.application.Platform;
 import javafx.scene.Scene;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.effect.GaussianBlur;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
@@ -15,22 +16,28 @@ import javafx.stage.Stage;
  *  - Game: খেলার নিয়ম
  *  - Ui: মেনু/বোতাম
  *  - Hud: পর্দার তথ্য
+ *  - MenuBackdrop: মেনুর পেছনের চলমান দৃশ্য
+ *  - SoundManager: শব্দ ও মিউজিক (মেনু / খেলা / বস — ট্র্যাক বদলে ধীরে মিলিয়ে-ফুটে)
  *  - Input: কিবোর্ড/মাউস
  */
 public class Main extends Application implements Ui.Actions {
 
     private enum State { MENU, PLAYING, PAUSED, GAME_OVER }
 
+    private static final double BLUR_RADIUS = 4;   // পজ ও গেম ওভারে খেলার দৃশ্য ঝাপসা
+
     private State state = State.MENU;
 
     private final Input input = new Input();
+    private final MenuBackdrop backdrop = new MenuBackdrop();
+    private Canvas canvas;
     private SoundManager sound;
     private Game game;
     private Ui ui;
 
     @Override
     public void start(Stage stage) {
-        Canvas canvas = new Canvas(Config.WIDTH, Config.HEIGHT);
+        canvas = new Canvas(Config.WIDTH, Config.HEIGHT);
         GraphicsContext gc = canvas.getGraphicsContext2D();
         gc.setImageSmoothing(false);   // পিক্সেল-আর্ট তীক্ষ্ণ থাকে
 
@@ -57,16 +64,19 @@ public class Main extends Application implements Ui.Actions {
         startGameLoop(gc);
     }
 
-    // ESC/P = পজ, M = মিউট (খেলার সময় ও পজে)
+    // ESC/P = পজ, H = মিশন তালিকা, M = মিউট (খেলার সময় ও পজে)
     private void onKey(KeyCode code) {
         if (code == KeyCode.ESCAPE || code == KeyCode.P) {
             if (state == State.PLAYING) {
                 state = State.PAUSED;
                 sound.pauseMusic();
-                ui.showPause();
+                canvas.setEffect(new GaussianBlur(BLUR_RADIUS));
+                ui.showPause(game);
             } else if (state == State.PAUSED) {
                 resume();
             }
+        } else if (code == KeyCode.H && (state == State.PLAYING || state == State.PAUSED)) {
+            game.toggleMissionPanel();      // H = মিশন তালিকা দেখানো/লুকানো
         } else if (code == KeyCode.M && (state == State.PLAYING || state == State.PAUSED)) {
             sound.toggleMute();
         }
@@ -88,8 +98,12 @@ public class Main extends Application implements Ui.Actions {
                     dt = 0.05;
                 }
 
-                if (state == State.PLAYING) {
+                if (state == State.MENU) {
+                    backdrop.update(dt);
+                } else if (state == State.PLAYING) {
                     game.update(dt, input);
+                    // বস থাকলে উত্তেজনার মিউজিক, চলে গেলে স্বাভাবিক মিউজিকে ফেরা
+                    sound.playTrack(game.getBoss() != null ? SoundManager.Track.BOSS : SoundManager.Track.GAME, 1.2);
                     if (game.isOver()) {
                         gameOver();
                     }
@@ -101,26 +115,29 @@ public class Main extends Application implements Ui.Actions {
     }
 
     private void render(GraphicsContext gc) {
-        game.draw(gc);
-        if (state != State.MENU) {
-            Hud.draw(gc, game, input, sound.isMuted(), state == State.PLAYING);
+        if (state == State.MENU) {
+            backdrop.draw(gc);
+            return;
         }
+        game.draw(gc);
+        Hud.draw(gc, game, input, sound.isMuted(), state == State.PLAYING);
     }
 
     // =========================== Ui.Actions ===========================
     @Override
     public void start() {
         input.clear();
-        game.reset(Settings.getDifficulty(), Leaderboard.bestScore());
+        canvas.setEffect(null);
+        game.reset(Settings.getDifficulty(), Math.max(Profile.getBestScore(), Leaderboard.bestScore()));
         state = State.PLAYING;
         ui.hideAll();
-        sound.stopMusic();
-        sound.playMusic();
+        sound.playTrack(SoundManager.Track.GAME, 1.0);
     }
 
     @Override
     public void resume() {
         input.clear();
+        canvas.setEffect(null);
         state = State.PLAYING;
         ui.hideAll();
         sound.playMusic();
@@ -129,9 +146,11 @@ public class Main extends Application implements Ui.Actions {
     @Override
     public void toMenu() {
         state = State.MENU;
-        sound.stopMusic();
-        game.reset(Settings.getDifficulty(), Leaderboard.bestScore());   // পেছনে পরিষ্কার জগৎ
+        canvas.setEffect(null);
+        game.reset(Settings.getDifficulty(), Math.max(Profile.getBestScore(), Leaderboard.bestScore()));   // আগের খেলার অগ্রগতি জমা হয়ে যায়
         ui.showMenu();
+        sound.stopMusic();                       // খেলার মিউজিক পুরোপুরি বন্ধ; মেনুর নিজস্ব মিউজিক ধীরে শুরু
+        sound.playTrack(SoundManager.Track.MENU, 1.2);
     }
 
     @Override
@@ -143,15 +162,24 @@ public class Main extends Application implements Ui.Actions {
     public void saveScore(String name) {
         String clean = Leaderboard.cleanName(name);
         Leaderboard.setLastName(clean);
-        Leaderboard.add(new Leaderboard.Entry(clean, game.getScore(), (int) game.getTime(),
+        Leaderboard.add(game.getDifficulty(), new Leaderboard.Entry(clean, game.getScore(), (int) game.getTime(),   // খেলা যে কঠিনতায় হয়েছে, তার তালিকায়
                 game.getKills(), game.getWave()));
     }
 
     private void gameOver() {
         state = State.GAME_OVER;
-        sound.stopMusic();
+        sound.fadeOutMusic(1.5);
         input.clear();
-        ui.showGameOver(game, Leaderboard.qualifies(game.getScore()));
+        canvas.setEffect(new GaussianBlur(BLUR_RADIUS));
+        ui.showGameOver(game, Leaderboard.qualifies(game.getDifficulty(), game.getScore()));
+    }
+
+    /** অ্যাপ বন্ধ হওয়ার সময়: চলমান খেলার অগ্রগতি (মোট জম্বি ইত্যাদি) সেভ */
+    @Override
+    public void stop() {
+        if (game != null) {
+            game.shutdown();
+        }
     }
 
     public static void main(String[] args) {

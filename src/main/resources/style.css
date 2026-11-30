@@ -1,31 +1,64 @@
-/* Dead Zone Side-Scroller - ডার্ক জম্বি থিম */
+/* Dead Zone Side-Scroller - গাঢ় পিক্সেল-অ্যাপোক্যালিপ্স থিম
+   রং: কালচে নীল-কালো পটভূমি, মরচে-লাল বর্ডার, সোনালি হাইলাইট। সব কোণ চৌকো (পিক্সেল-আর্টের মতো)। */
 
-.overlay {
-    -fx-background-color: rgba(8, 8, 10, 0.84);
+.root {
+    -fx-font-family: 'Consolas', 'Courier New', monospace;
 }
 
+/* ---------- আবরণ ও কার্ড ---------- */
+.overlay {
+    -fx-background-color: rgba(4, 3, 6, 0.80);
+}
+
+.menu-overlay {
+    -fx-background-color: linear-gradient(to right, rgba(4, 3, 6, 0.10), rgba(4, 3, 6, 0.62) 38%, rgba(4, 3, 6, 0.62) 62%, rgba(4, 3, 6, 0.10));
+}
+
+/* দুই স্তরের বর্ডার: বাইরে গাঢ় লাল, ভেতরে পটভূমি — পিক্সেল ফ্রেমের মতো */
+.card {
+    -fx-background-color: #5e1717, #0d0a11;
+    -fx-background-insets: 0, 4;
+    -fx-padding: 22 38 22 38;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.85), 30, 0.4, 0, 8);
+}
+
+/* ---------- শিরোনাম ---------- */
 .menu-title {
     -fx-font-family: 'Impact';
-    -fx-font-size: 82px;
-    -fx-text-fill: #c0392b;
-    -fx-effect: dropshadow(gaussian, rgba(255, 0, 0, 0.55), 24, 0.35, 0, 0);
+    -fx-font-size: 84px;
+    -fx-text-fill: #c9372a;
 }
 
 .sub-title {
-    -fx-font-size: 20px;
-    -fx-text-fill: #8a8a8a;
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #8f8a86;
+}
+
+.section-title {
+    -fx-font-family: 'Impact';
+    -fx-font-size: 42px;
+    -fx-text-fill: #c9372a;
+    -fx-effect: dropshadow(gaussian, rgba(255, 0, 0, 0.45), 14, 0.3, 0, 0);
 }
 
 .panel-title {
     -fx-font-family: 'Impact';
-    -fx-font-size: 58px;
-    -fx-text-fill: #c0392b;
-    -fx-effect: dropshadow(gaussian, rgba(255, 0, 0, 0.5), 18, 0.3, 0, 0);
+    -fx-font-size: 52px;
+    -fx-text-fill: #c9372a;
 }
 
+/* ---------- লেখা ---------- */
 .info-label {
-    -fx-font-size: 20px;
-    -fx-text-fill: #dddddd;
+    -fx-font-size: 18px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #ddd5cc;
+}
+
+.value-label {
+    -fx-font-size: 17px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #f1c40f;
 }
 
 .stat-label {
@@ -34,77 +67,171 @@
 }
 
 .highscore-label {
-    -fx-font-size: 22px;
+    -fx-font-size: 20px;
     -fx-font-weight: bold;
     -fx-text-fill: #f1c40f;
 }
 
+.record-label {
+    -fx-font-size: 24px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #ffe066;
+    -fx-effect: dropshadow(gaussian, rgba(255, 200, 0, 0.7), 12, 0.4, 0, 0);
+}
+
 .hint-label {
-    -fx-font-size: 15px;
-    -fx-text-fill: #9a9a9a;
+    -fx-font-size: 14px;
+    -fx-text-fill: #8f8a86;
+}
+
+.credit-label {
+    -fx-font-size: 11px;
+    -fx-text-fill: #5f5b58;
+    -fx-padding: 10 0 0 0;
 }
 
 .help-key {
-    -fx-font-size: 17px;
+    -fx-font-size: 16px;
     -fx-font-weight: bold;
     -fx-text-fill: #f1c40f;
 }
 
 .help-text {
-    -fx-font-size: 17px;
-    -fx-text-fill: #dddddd;
+    -fx-font-size: 16px;
+    -fx-text-fill: #ddd5cc;
 }
 
 .table-head {
-    -fx-font-size: 16px;
+    -fx-font-size: 15px;
     -fx-font-weight: bold;
-    -fx-text-fill: #c0392b;
+    -fx-text-fill: #c9372a;
 }
 
 .table-cell {
-    -fx-font-size: 17px;
-    -fx-text-fill: #e6e6e6;
+    -fx-font-size: 16px;
+    -fx-text-fill: #e6dfd6;
 }
 
-.menu-button {
-    -fx-background-color: #2a1212;
-    -fx-text-fill: #eeeeee;
-    -fx-font-size: 19px;
+.table-first {
+    -fx-font-size: 16px;
     -fx-font-weight: bold;
-    -fx-pref-width: 270px;
-    -fx-pref-height: 42px;
-    -fx-border-color: #8b1a1a;
-    -fx-border-width: 2px;
+    -fx-text-fill: #f1c40f;
+}
+
+/* ---------- বোতাম: পিক্সেল বেভেল (বাইরে গাঢ় লাল, ভেতরে ঢালু রং) ---------- */
+.menu-button {
+    -fx-background-color: #7a1f1f, linear-gradient(to bottom, #3a1414, #230c0e);
+    -fx-background-insets: 0, 3;
+    -fx-background-radius: 0;
+    -fx-border-radius: 0;
+    -fx-text-fill: #f0e8e0;
+    -fx-font-size: 17px;
+    -fx-font-weight: bold;
+    -fx-pref-width: 280px;
+    -fx-pref-height: 40px;
     -fx-cursor: hand;
 }
 
 .menu-button:hover {
-    -fx-background-color: #7a1b1b;
+    -fx-background-color: #f1c40f, linear-gradient(to bottom, #8a2323, #5a1414);
+    -fx-text-fill: #ffffff;
 }
 
 .menu-button:pressed {
-    -fx-background-color: #4d0f0f;
+    -fx-background-color: #f1c40f, linear-gradient(to bottom, #3a0f0f, #240909);
+    -fx-padding: 2 0 0 0;
 }
 
 .menu-button:disabled {
-    -fx-opacity: 0.45;
+    -fx-opacity: 0.4;
 }
 
-.name-field {
-    -fx-background-color: #1c1c20;
+/* ---------- গেম ওভারের পরিসংখ্যান কার্ড ---------- */
+.stat-card {
+    -fx-background-color: #4a1616, #140e16;
+    -fx-background-insets: 0, 2;
+    -fx-padding: 10 18 10 18;
+    -fx-min-width: 120px;
+}
+
+.stat-title {
+    -fx-font-size: 12px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #8f8a86;
+}
+
+.stat-value {
+    -fx-font-size: 26px;
+    -fx-font-weight: bold;
     -fx-text-fill: #ffffff;
-    -fx-prompt-text-fill: #777777;
-    -fx-font-size: 18px;
-    -fx-border-color: #8b1a1a;
-    -fx-border-width: 2px;
-    -fx-pref-width: 200px;
+}
+
+.big-score {
+    -fx-font-size: 30px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #f1c40f;
+}
+
+/* ---------- টেক্সট ফিল্ড ও স্লাইডার ---------- */
+.name-field {
+    -fx-background-color: #5e1717, #15101a;
+    -fx-background-insets: 0, 3;
+    -fx-background-radius: 0;
+    -fx-text-fill: #ffffff;
+    -fx-prompt-text-fill: #77706b;
+    -fx-font-size: 17px;
+    -fx-pref-width: 220px;
     -fx-pref-height: 40px;
 }
 
 .slider .track {
-    -fx-background-color: #3a2020;
+    -fx-background-color: #3a1818;
+    -fx-background-radius: 0;
+    -fx-pref-height: 8px;
 }
 
 .slider .thumb {
-    -fx-background-color: #c0392b;
+    -fx-background-color: #f1c40f;
+    -fx-background-radius: 0;
+    -fx-pref-width: 12px;
+    -fx-pref-height: 22px;
+}
+
+/* ---------- অ্যাচিভমেন্ট ---------- */
+.ach-unlocked {
+    -fx-font-size: 14px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #f1c40f;
+}
+
+.ach-locked {
+    -fx-font-size: 14px;
+    -fx-text-fill: #77726e;
+}
+
+.ach-desc {
+    -fx-font-size: 14px;
+    -fx-text-fill: #d8d0c8;
+}
+
+/* ---------- প্রোফাইল ও লিডারবোর্ড ---------- */
+.menu-button-tight {
+    -fx-pref-height: 34px;
+    -fx-font-size: 16px;
+}
+
+.table-me {
+    -fx-font-size: 16px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #7fe08a;
+}
+
+.record-line {
+    -fx-font-size: 15px;
+    -fx-font-weight: bold;
+    -fx-text-fill: #7fe08a;
+}
+
+.tab-selected {
+    -fx-background-color: #f1c40f, linear-gradient(to bottom, #8a2323, #5a1414);
 }

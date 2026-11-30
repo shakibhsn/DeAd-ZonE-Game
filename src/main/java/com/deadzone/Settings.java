@@ -29,6 +29,16 @@ public final class Settings {
             return label;
         }
 
+        /** লেবেল ("Easy"/"Normal"/"Hard") থেকে কঠিনতা; চিনতে না পারলে NORMAL */
+        public static Difficulty fromLabel(String label) {
+            for (Difficulty d : values()) {
+                if (d.label.equalsIgnoreCase(label)) {
+                    return d;
+                }
+            }
+            return NORMAL;
+        }
+
         public Difficulty next() {
             Difficulty[] all = values();
             return all[(ordinal() + 1) % all.length];
@@ -36,7 +46,9 @@ public final class Settings {
     }
 
     // অন্য প্রজেক্টের সেভ এর সাথে যেন মিশে না যায়, তাই আলাদা নাম
-    static final Preferences PREFS = Preferences.userRoot().node("deadzone/sidescroller");
+    // টেস্ট চালালে (-Ddeadzone.test) আলাদা জায়গায় লেখে, যেন আসল প্লেয়ারের সেভ নষ্ট না হয়
+    static final Preferences PREFS = Preferences.userRoot().node(
+            System.getProperty("deadzone.test") != null ? "deadzone/test-sidescroller" : "deadzone/sidescroller");
 
     private Settings() {
     }
@@ -55,6 +67,15 @@ public final class Settings {
 
     public static void setSfxVolume(double v) {
         PREFS.putDouble("sfx", v);
+    }
+
+    /** পর্দা কাঁপুনি চালু আছে? (কারও মাথা ঘুরলে বন্ধ করা যায়) */
+    public static boolean isScreenShake() {
+        return PREFS.getBoolean("screenShake", true);
+    }
+
+    public static void setScreenShake(boolean on) {
+        PREFS.putBoolean("screenShake", on);
     }
 
     public static Difficulty getDifficulty() {

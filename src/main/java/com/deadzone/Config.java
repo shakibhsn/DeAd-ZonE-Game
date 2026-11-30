@@ -27,6 +27,11 @@ public final class Config {
     // ---------- Ammo সীমা: রিজার্ভে সর্বোচ্চ কত রাখা যায় ----------
     public static final int MAX_RESERVE_PISTOL = 90;
     public static final int MAX_RESERVE_SHELL = 36;
+    public static final int MAX_RESERVE_RIFLE = 30;
+
+    // ---------- অস্ত্র পাওয়ার সম্ভাবনা ----------
+    public static final double DROP_WEAPON_BRUTE = 0.08;    // ট্যাংক মরলে নতুন অস্ত্র পড়ার সম্ভাবনা
+    public static final double DROP_WEAPON_SPITTER = 0.03;
 
     // ---------- জম্বির ড্রপের সম্ভাবনা (০ থেকে ১) ----------
     public static final double DROP_AMMO_WALKER = 0.22;
@@ -35,13 +40,22 @@ public final class Config {
     public static final double DROP_HEALTH_WALKER = 0.05;
     public static final double DROP_HEALTH_RUNNER = 0.05;
     public static final double DROP_HEALTH_BRUTE = 0.30;
+    public static final double DROP_AMMO_SPITTER = 0.30;
+    public static final double DROP_HEALTH_SPITTER = 0.10;
+
+    // ---------- নতুন জম্বি ও বস ----------
+    public static final int SPIT_DAMAGE = 10;             // থুতুর ক্ষতি (কঠিনতার গুণক প্রযোজ্য)
+    public static final int BOSS_EVERY_WAVES = 5;         // প্রতি ৫ম ওয়েভে বস (৫, ১০, ১৫...)
+    public static final double BOSS_HEALTH_GROWTH = 0.35; // প্রতিবার বসের স্বাস্থ্য এতটা বাড়ে
+    public static final double BOSS_STOMP_RANGE = 280;    // শকওয়েভ কতদূর পর্যন্ত লাগে
+    public static final int BOSS_MINION_LIMIT = 8;        // বস থাকলে সাধারণ জম্বি সর্বোচ্চ কত
 
     // ---------- লুট বাক্স ----------
     public static final int START_BOXES = 6;          // শুরুতে বাক্সের সংখ্যা
     public static final int BOXES_PER_WAVE = 3;       // প্রতি নতুন ওয়েভে নতুন বাক্স
     public static final int MAX_BOXES = 9;            // একসাথে সর্বোচ্চ
     public static final double SUPPLY_BOX_CHANCE = 0.45;       // লুকানো সাপ্লাই বাক্সের অনুপাত
-    public static final double SUPPLY_SHOTGUN_CHANCE = 0.35;   // সাপ্লাই বাক্সে শটগান পাওয়ার সম্ভাবনা
+    public static final double SUPPLY_WEAPON_CHANCE = 0.35;    // সাপ্লাই বাক্সে নতুন অস্ত্র পাওয়ার সম্ভাবনা
     public static final double BOX_INTERACT_RANGE = 85;
 
     // ---------- জরুরি সাহায্য: ammo একদম শেষ হয়ে গেলে ----------

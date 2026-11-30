@@ -18,7 +18,8 @@ public class Camera {
         double target = player.getCenterX() - screenWidth / 2 + lookAhead;
 
         // lerp: প্রতি ফ্রেমে লক্ষ্যের দিকে কিছুটা এগোনো (মসৃণ অনুসরণ)
-        x = x + (target - x) * Math.min(1, dt * 5);
+        // (exp ব্যবহারে ফ্রেম-রেট যা-ই হোক একই মসৃণতা থাকে; একটু দ্রুত সাড়া দেয়)
+        x = x + (target - x) * (1 - Math.exp(-dt * 6));
 
         // জগতের বাইরে দেখানো বন্ধ
         x = Math.max(0, Math.min(levelWidth - screenWidth, x));

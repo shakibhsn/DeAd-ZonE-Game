@@ -11,15 +11,51 @@ import javafx.scene.paint.Color;
 public class Pickup extends Entity {
 
     public enum Kind {
-        HEALTH("item_health.png"),
-        AMMO_PISTOL("item_ammo.png"),
-        AMMO_SHELL("item_shells.png"),
-        WEAPON_SHOTGUN("item_shotgun.png");
+        //     আইকন                 ammo ধরন          অস্ত্র
+        HEALTH("item_health.png", null, null),
+        AMMO_PISTOL("item_ammo.png", AmmoType.PISTOL, null),
+        AMMO_SHELL("item_shells.png", AmmoType.SHELL, null),
+        AMMO_RIFLE("item_ammo_rifle.png", AmmoType.RIFLE, null),
+        WEAPON_SHOTGUN("item_shotgun.png", null, WeaponType.SHOTGUN),
+        WEAPON_SMG("item_smg.png", null, WeaponType.SMG),
+        WEAPON_RIFLE("item_rifle.png", null, WeaponType.RIFLE);
 
         final String icon;
+        final AmmoType ammo;       // ammo পিকআপ হলে কোন ধরনের
+        final WeaponType weapon;   // অস্ত্র পিকআপ হলে কোন অস্ত্র
 
-        Kind(String icon) {
+        Kind(String icon, AmmoType ammo, WeaponType weapon) {
             this.icon = icon;
+            this.ammo = ammo;
+            this.weapon = weapon;
+        }
+
+        public boolean isAmmo() {
+            return ammo != null;
+        }
+
+        public boolean isWeapon() {
+            return weapon != null;
+        }
+
+        /** ammo ধরন থেকে পিকআপের ধরন */
+        public static Kind ofAmmo(AmmoType type) {
+            for (Kind k : values()) {
+                if (k.ammo == type) {
+                    return k;
+                }
+            }
+            throw new IllegalArgumentException("No pickup kind for ammo " + type);
+        }
+
+        /** অস্ত্র থেকে পিকআপের ধরন (পিস্তলের নেই — সে শুরুতেই থাকে) */
+        public static Kind ofWeapon(WeaponType type) {
+            for (Kind k : values()) {
+                if (k.weapon == type) {
+                    return k;
+                }
+            }
+            throw new IllegalArgumentException("No pickup kind for weapon " + type);
         }
     }
 
@@ -36,7 +72,7 @@ public class Pickup extends Entity {
         this.amount = amount;
         this.vx = vx;
         this.vy = vy;
-        this.life = kind == Kind.WEAPON_SHOTGUN ? 90 : 28;
+        this.life = kind.isWeapon() ? 90 : 28;
     }
 
     public Kind getKind() {
@@ -75,7 +111,7 @@ public class Pickup extends Entity {
 
         // আইটেমের চারপাশে ম্লান আভা
         Color glow = kind == Kind.HEALTH ? Color.rgb(80, 220, 110, 0.28)
-                : kind == Kind.WEAPON_SHOTGUN ? Color.rgb(255, 180, 60, 0.3)
+                : kind.isWeapon() ? Color.rgb(255, 180, 60, 0.3)
                 : Color.rgb(255, 230, 120, 0.25);
         gc.setFill(glow);
         gc.fillOval(x - 8, y - 8 + bob, SIZE + 16, SIZE + 16);
