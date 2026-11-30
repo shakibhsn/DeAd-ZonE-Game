@@ -254,7 +254,7 @@ public class Phase7Test {
         Node menu = ui.panes().get(0);
         List<Button> mb = new ArrayList<>();
         buttons(menu, mb);
-        check("menu has 7 buttons incl. PLAYER PROFILE", mb.size() == 7 && find(menu, "PLAYER PROFILE") != null);
+        check("menu has 8 buttons incl. PLAYER PROFILE", mb.size() == 8 && find(menu, "PLAYER PROFILE") != null);
         check("menu shows personal best + player name", hasText(menu, "BEST SCORE  3100     HERO") || hasText(menu, "BEST SCORE  2500     HERO"));
         saveScene(scene, out + "/p7_menu.png");
 

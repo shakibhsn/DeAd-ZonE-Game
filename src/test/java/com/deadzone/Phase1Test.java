@@ -65,6 +65,7 @@ public class Phase1Test {
         SoundManager sound = new SoundManager();
         sound.toggleMute();
         Game game = new Game(sound);
+        { Field sp = Game.class.getDeclaredField("spawnTimer"); sp.setAccessible(true); sp.set(game, 1e9); }   // no random zombies: keeps the test deterministic
         Player p = game.getPlayer();
         Input in = new Input();
         for (int i = 0; i < 60; i++) game.update(DT, in);   // settle onto ground

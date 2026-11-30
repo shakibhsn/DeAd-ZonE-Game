@@ -235,3 +235,20 @@
 .tab-selected {
     -fx-background-color: #f1c40f, linear-gradient(to bottom, #8a2323, #5a1414);
 }
+
+/* ---------- কাম্পেইন স্টেজ কার্ড ---------- */
+.stage-card {
+    -fx-background-color: #5e1717, linear-gradient(to bottom, #2a1214, #170a0c);
+    -fx-background-insets: 0, 3;
+    -fx-background-radius: 0;
+    -fx-text-fill: #f0e8e0;
+    -fx-font-size: 13px;
+    -fx-font-weight: bold;
+    -fx-pref-width: 215px;
+    -fx-pref-height: 92px;
+    -fx-alignment: center-left;
+    -fx-cursor: hand;
+}
+.stage-card:hover { -fx-background-color: #f1c40f, linear-gradient(to bottom, #8a2323, #5a1414); }
+.stage-card:disabled { -fx-opacity: 0.45; }
+.stage-done { -fx-background-color: #3d8a4a, linear-gradient(to bottom, #1d3a22, #112015); }

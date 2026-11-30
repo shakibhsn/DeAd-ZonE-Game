@@ -50,6 +50,9 @@ public class Player extends Entity {
 
     // স্বাস্থ্য
     private int health = Config.PLAYER_MAX_HEALTH;
+    private int armor = 0;                 // বর্ম (০–৫০): আসা ক্ষতির ৬০% পর্যন্ত শুষে নেয়
+    private double adrenaline = 0;         // বাকি সেকেন্ড; চলাকালীন দৌড় ২৫% দ্রুত
+    public static final int MAX_ARMOR = 50;
     private double damageTimer = 0;
 
     // অস্ত্র: [0] পিস্তল (শুরু থেকেই), [1] শটগান (খুঁজে পেতে হবে)
@@ -84,6 +87,8 @@ public class Player extends Entity {
         lean = 0;
         recoil = 0;
         hurtTimer = 0;
+        armor = 0;
+        adrenaline = 0;
         wasOnGround = true;
         lastFallSpeed = 0;
         resetWeapons();
@@ -146,7 +151,7 @@ public class Player extends Entity {
             direction = direction + 1;
         }
 
-        double target = direction * (input.run() ? RUN_SPEED : WALK_SPEED);
+        double target = direction * (input.run() ? RUN_SPEED : WALK_SPEED) * (adrenaline > 0 ? 1.25 : 1.0);
         double accel = onGround ? GROUND_ACCEL : AIR_ACCEL;
         if (direction == 0 && onGround) {
             accel = GROUND_FRICTION;              // কী ছাড়লে পিছলে না গিয়ে দ্রুত থামে
@@ -188,6 +193,9 @@ public class Player extends Entity {
         }
         if (hurtTimer > 0) {
             hurtTimer = hurtTimer - dt;
+        }
+        if (adrenaline > 0) {
+            adrenaline = Math.max(0, adrenaline - dt);
         }
         if (!onGround) {
             lastFallSpeed = Math.max(lastFallSpeed, vy);
@@ -332,14 +340,14 @@ public class Player extends Entity {
     }
 
     public double getReloadProgress() {
-        double total = getWeapon().getType().reloadTime;
+        double total = getWeapon().reloadTime();
         return reloading ? 1 - Math.max(0, reloadTimer) / total : 0;
     }
 
     public boolean startReload() {
         if (!reloading && getWeapon().canReload()) {
             reloading = true;
-            reloadTimer = getWeapon().getType().reloadTime;
+            reloadTimer = getWeapon().reloadTime();
             return true;
         }
         return false;
@@ -383,7 +391,9 @@ public class Player extends Entity {
         if (damageTimer > 0) {
             return false;
         }
-        health = Math.max(0, health - amount);
+        int absorbed = Math.min(armor, (int) Math.round(amount * 0.6));     // বর্ম আগে ক্ষতি শুষে
+        armor = armor - absorbed;
+        health = Math.max(0, health - (amount - absorbed));
         damageTimer = Config.PLAYER_DAMAGE_COOLDOWN;
         hurtTimer = HURT_TIME;
         squash = 0.2;
@@ -399,6 +409,25 @@ public class Player extends Entity {
 
     public void heal(int amount) {
         health = Math.min(Config.PLAYER_MAX_HEALTH, health + amount);
+    }
+
+    public int getArmor() {
+        return armor;
+    }
+
+    /** বর্ম যোগ (সীমা ৫০); আসলে কত যোগ হলো ফেরত দেয় */
+    public int addArmor(int amount) {
+        int added = Math.max(0, Math.min(MAX_ARMOR - armor, amount));
+        armor = armor + added;
+        return added;
+    }
+
+    public double getAdrenaline() {
+        return adrenaline;
+    }
+
+    public void addAdrenaline(double seconds) {
+        adrenaline = Math.min(20, adrenaline + seconds);
     }
 
     public int getHealth() {

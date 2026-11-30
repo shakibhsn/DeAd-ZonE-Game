@@ -49,6 +49,15 @@ public class Ui {
         void quit();
 
         void saveScore(String name);
+
+        /** কাম্পেইনের index নম্বর (০ থেকে) স্টেজ শুরু */
+        default void startCampaign(int stageIndex) {
+        }
+
+        /** চলমান মোড (Endless বা বর্তমান স্টেজ) আবার শুরু; ডিফল্টে সাধারণ শুরু */
+        default void restart() {
+            start();
+        }
     }
 
     /** টেস্টে অ্যানিমেশন বন্ধ রাখার জন্য (স্ক্রিনশটে স্বচ্ছ অবস্থা ধরা না পড়তে) */
@@ -109,8 +118,10 @@ public class Ui {
     private TextField profileName;
     private Label profileSaved;
     private Label[] profileStats;
+    private Label profileCampaign;
     private GridPane historyGrid;
     private Label overRecords;
+    private Button gameOverStageSelect;
 
     private boolean firstShow = true;
 
@@ -126,11 +137,14 @@ public class Ui {
         buildGameOver();
         buildProfile();
         buildHistory();
+        buildCampaign();
+        buildStageComplete();
+        buildVictory();
     }
 
     public List<Node> panes() {
         return List.of(menuPane, instructionsPane, settingsPane, leaderboardPane, achievementsPane, pausePane, gameOverPane,
-                profilePane, historyPane);
+                profilePane, historyPane, campaignPane, stageCompletePane, victoryPane);
     }
 
     public void setScene(Scene scene) {
@@ -232,6 +246,15 @@ public class Ui {
         if (qualifies && res != null && res.leaderboardRank() > 0) {
             extra.append("Leaderboard rank #").append(res.leaderboardRank());
         }
+        if (game.getStage() != null) {
+            extra.setLength(0);
+            extra.append("Stage ").append(game.getStage().number()).append(": ").append(game.getStage().name());
+            if (game.getGoals() != null) {
+                extra.append("   Objectives ").append(game.getGoals().doneCount()).append(" / ").append(game.getGoals().goals().size());
+            }
+        }
+        gameOverStageSelect.setVisible(game.getStage() != null);
+        gameOverStageSelect.setManaged(game.getStage() != null);
         overRecords.setText(extra.toString().trim());
         overRecords.setVisible(extra.length() > 0);
         overRecords.setManaged(extra.length() > 0);
@@ -314,6 +337,7 @@ public class Ui {
 
         Button[] buttons = {
                 start,
+                button("CAMPAIGN", () -> openStageSelect(this::showMenu)),
                 button("LEADERBOARD", () -> openLeaderboard(this::showMenu)),
                 button("PLAYER PROFILE", this::openProfile),
                 button("ACHIEVEMENTS", () -> openAchievements(this::showMenu)),
@@ -557,7 +581,8 @@ public class Ui {
                 small(backButton(this::showMenu)));
         buttons.setAlignment(Pos.CENTER);
 
-        profilePane = pane(12, label("PLAYER PROFILE", "section-title"), nameRow, profileSaved, grid, buttons);
+        profileCampaign = label("", "highscore-label");
+        profilePane = pane(10, label("PLAYER PROFILE", "section-title"), nameRow, profileSaved, grid, profileCampaign, buttons);
     }
 
     private void saveProfileName() {
@@ -576,6 +601,8 @@ public class Ui {
         profileStats[3].setText(String.valueOf(Profile.getTotalKills()));
         profileStats[4].setText(String.valueOf(Profile.getGamesPlayed()));
         profileStats[5].setText(formatPlayTime(Profile.getTotalPlaySeconds()));
+        profileCampaign.setText("CAMPAIGN  " + Campaign.completedCount() + " / " + Campaign.stageCount() + " stages    "
+                + Campaign.totalStars() + " / " + (Campaign.stageCount() * 3) + " \u2605");
         show(profilePane);
     }
 
@@ -617,6 +644,128 @@ public class Ui {
         show(historyPane);
     }
 
+
+    // =========================== কাম্পেইন: স্টেজ নির্বাচন ও স্টেজ শেষ ===========================
+    private VBox campaignPane;
+    private VBox stageCompletePane;
+    private final List<Button> stageButtons = new ArrayList<>();
+    private Label campaignSummary;
+    private Runnable campaignReturn;
+    private Label stageTitle;
+    private Label stageStats;
+    private Label stageNote;
+    private Label stageStars;
+    private Button nextStageButton;
+    private int completedStage = -1;
+
+    private void buildCampaign() {
+        GridPane grid = new GridPane();
+        grid.setHgap(14);
+        grid.setVgap(14);
+        grid.setAlignment(Pos.CENTER);
+        for (int i = 0; i < Campaign.stageCount(); i++) {
+            final int index = i;
+            Button card = new Button();
+            styleButton(card, () -> actions.startCampaign(index));
+            card.getStyleClass().remove("menu-button");
+            card.getStyleClass().add("stage-card");
+            card.setWrapText(true);
+            stageButtons.add(card);
+            grid.add(card, i % 3, i / 3);
+        }
+        campaignSummary = label("", "highscore-label");
+        campaignPane = pane(10, label("CAMPAIGN", "section-title"), campaignSummary, grid,
+                label("Finish a stage to unlock the next. Completed stages can be replayed.", "hint-label"),
+                backButton(() -> campaignReturn.run()));
+    }
+
+    /** স্টেজ নির্বাচন: খোলা/বন্ধ/শেষ করা অবস্থা ও সেরা স্কোর ফাইল থেকে পড়ে দেখানো */
+    private void openStageSelect(Runnable back) {
+        campaignReturn = back;
+        for (int i = 0; i < stageButtons.size(); i++) {
+            Campaign.Stage s = Campaign.STAGES.get(i);
+            boolean unlocked = Campaign.isUnlocked(i);
+            String status = !unlocked ? "LOCKED"
+                    : Campaign.isCompleted(i) ? starText(Campaign.stars(i)) + "  Best " + Campaign.bestScore(i) : "UNLOCKED";
+            Button b = stageButtons.get(i);
+            b.setText(s.number() + ". " + s.name().toUpperCase() + "\n" + s.goalText() + "\n" + status);
+            b.setDisable(!unlocked);
+            b.getStyleClass().remove("stage-done");
+            if (Campaign.isCompleted(i)) {
+                b.getStyleClass().add("stage-done");
+            }
+        }
+        campaignSummary.setText("Completed " + Campaign.completedCount() + " / " + Campaign.stageCount());
+        show(campaignPane);
+    }
+
+    private void buildStageComplete() {
+        stageTitle = label("STAGE COMPLETE", "section-title");
+        stageStats = label("", "info-label");
+        stageNote = label("", "hint-label");
+        stageStars = label("", "big-score");
+        nextStageButton = button("NEXT STAGE", () -> actions.startCampaign(completedStage + 1));
+        stageCompletePane = pane(12, stageTitle, stageStars, stageStats, stageNote,
+                nextStageButton,
+                button("REPLAY STAGE", () -> actions.startCampaign(completedStage)),
+                button("STAGE SELECT", () -> openStageSelect(this::showMenu)),
+                button("MAIN MENU", actions::toMenu));
+    }
+
+    /** ৩ তারার মধ্যে কয়টি পূর্ণ, যেমন "★★☆" */
+    static String starText(int stars) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 3; i++) {
+            sb.append(i < stars ? '★' : '☆');
+        }
+        return sb.toString();
+    }
+
+    public void showStageComplete(Game game, int stageIndex, boolean first) {
+        showStageComplete(game, stageIndex, first, Math.max(1, Campaign.stars(stageIndex)));
+    }
+
+    /** স্টেজ শেষের পর্দা। first = প্রথমবার শেষ করা; stars = এবার কত তারা পেলেন */
+    public void showStageComplete(Game game, int stageIndex, boolean first, int stars) {
+        completedStage = stageIndex;
+        Campaign.Stage s = Campaign.STAGES.get(stageIndex);
+        stageTitle.setText("STAGE COMPLETE");
+        stageStats.setText(s.name() + "     Score " + game.getScore() + "     Zombies " + game.getKills()
+                + "     Time " + Hud.formatTime(game.getTime()));
+        stageStars.setText(starText(stars));
+        String goals = game.getGoals() == null ? "" : "Objectives " + game.getGoals().doneCount() + " / " + game.getGoals().goals().size() + "     ";
+        stageNote.setText(goals + (first ? "Next stage unlocked!" : "Stage replayed.")
+                + (stars < 3 ? "     Tip: health 50+ and a fast finish = 3 stars" : "     Perfect!"));
+        nextStageButton.setVisible(true);
+        nextStageButton.setManaged(true);
+        show(stageCompletePane);
+    }
+
+    // =========================== বিজয় (শেষ স্টেজ শেষ) ===========================
+    private VBox victoryPane;
+    private Label victoryStats;
+    private Label victoryStars;
+
+    private void buildVictory() {
+        Label title = label("VICTORY!", "section-title");
+        title.setStyle("-fx-font-size: 64px; -fx-text-fill: #f1c40f;");
+        victoryStars = label("", "big-score");
+        victoryStats = label("", "info-label");
+        victoryPane = pane(12, title,
+                label("You held the line. The Dead Zone is behind you.", "highscore-label"),
+                victoryStars, victoryStats,
+                button("STAGE SELECT", () -> openStageSelect(this::showMenu)),
+                button("ACHIEVEMENTS", () -> openAchievements(() -> show(victoryPane))),
+                button("MAIN MENU", actions::toMenu));
+    }
+
+    public void showVictory(Game game, int stars) {
+        victoryStars.setText("Final stage " + starText(stars) + "     Campaign " + Campaign.totalStars() + " / "
+                + (Campaign.stageCount() * 3) + " ★");
+        victoryStats.setText("Score " + game.getScore() + "     Zombies " + game.getKills() + "     Time "
+                + Hud.formatTime(game.getTime()) + "     Stages " + Campaign.completedCount() + " / " + Campaign.stageCount());
+        show(victoryPane);
+    }
 
     // =========================== অ্যাচিভমেন্ট (ব্যাজ) ===========================
     private void buildAchievements() {
@@ -673,7 +822,7 @@ public class Ui {
                 label("PAUSED", "section-title"),
                 pauseStats,
                 button("RESUME", actions::resume),
-                button("RESTART", actions::start),
+                button("RESTART", actions::restart),
                 button("SETTINGS", () -> openSettings(() -> show(pausePane))),
                 button("MAIN MENU", actions::toMenu),
                 label("ESC / P to resume", "hint-label"));
@@ -713,7 +862,7 @@ public class Ui {
         nameBox.setAlignment(Pos.CENTER);
 
         HBox buttons = new HBox(10,
-                small(button("RESTART", actions::start)),
+                small(button("RESTART", actions::restart)),
                 small(button("LEADERBOARD", () -> openLeaderboard(() -> show(gameOverPane)))));
         HBox buttons2 = new HBox(10,
                 small(button("ACHIEVEMENTS", () -> openAchievements(() -> show(gameOverPane)))),
@@ -721,7 +870,10 @@ public class Ui {
         buttons.setAlignment(Pos.CENTER);
         buttons2.setAlignment(Pos.CENTER);
 
-        gameOverPane = pane(8, overTitle, stats, overBest, overRecords, overMissions, nameBox, overSaved, buttons, buttons2);
+        gameOverStageSelect = small(button("STAGE SELECT", () -> openStageSelect(() -> show(gameOverPane))));
+        gameOverStageSelect.setVisible(false);
+        gameOverStageSelect.setManaged(false);
+        gameOverPane = pane(8, overTitle, stats, overBest, overRecords, overMissions, nameBox, overSaved, buttons, buttons2, gameOverStageSelect);
     }
 
     private VBox statCard(String title, Label value) {

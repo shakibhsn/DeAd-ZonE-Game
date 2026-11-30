@@ -21,6 +21,7 @@ public class Input {
     private boolean meleePress;
     private boolean reloadPress;
     private boolean interactPress;
+    private boolean upgradePress;
     private boolean cyclePress;
     private int slotPress = -1;
 
@@ -86,6 +87,7 @@ public class Input {
             case DIGIT4 -> slotPress = 3;
             case DIGIT5 -> slotPress = 4;
             case DIGIT6 -> slotPress = 5;
+            case U -> upgradePress = true;       // U = বর্তমান অস্ত্র আপগ্রেড (Upgrade Kit লাগে)
             default -> { }
         }
     }
@@ -102,6 +104,7 @@ public class Input {
         meleePress = false;
         reloadPress = false;
         interactPress = false;
+        upgradePress = false;
         cyclePress = false;
         slotPress = -1;
     }
@@ -159,9 +162,16 @@ public class Input {
         return r;
     }
 
+    public boolean consumeUpgrade() {
+        boolean r = upgradePress;
+        upgradePress = false;
+        return r;
+    }
+
     public boolean consumeInteract() {
         boolean r = interactPress;
         interactPress = false;
+        upgradePress = false;
         return r;
     }
 

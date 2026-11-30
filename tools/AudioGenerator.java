@@ -445,6 +445,66 @@ public class AudioGenerator {
         return loopable(d, (int) (overlap * MUSIC_SR));
     }
 
+    // ------------------------------------------------------------------ Phase 6/7/8 additions
+    static float[] generatorOn() {
+        double len = 1.2;
+        float[] d = buf(len, SR);
+        Lp lp = new Lp(cutoffToA(600, SR));
+        for (int i = 0; i < d.length; i++) {
+            double t = i / SR;
+            double clunk = Math.exp(-t * 30) * sine((90 - 40 * t) * t) * 1.0;
+            double rise = Math.min(1, t / 0.9);
+            double hum = (saw((50 + 70 * rise) * t) * 0.5 + sine(100 * t) * 0.3) * rise * adsr(t, len, 0.2, 0.25);
+            d[i] = (float) (clunk + lp.f(hum) * 0.9 + (t > 0.85 ? sine(880 * t) * 0.12 * Math.exp(-(t - 0.85) * 12) : 0));
+        }
+        return d;
+    }
+
+    static float[] doorOpen() {
+        double len = 0.8;
+        float[] d = buf(len, SR);
+        Lp lp = new Lp(cutoffToA(1800, SR));
+        for (int i = 0; i < d.length; i++) {
+            double t = i / SR;
+            double slide = lp.f(noise()) * Math.sin(Math.PI * Math.min(1, t / 0.6)) * 0.6;
+            double beep = (t < 0.12 ? sine(1200 * t) : t > 0.14 && t < 0.26 ? sine(1600 * t) : 0) * 0.35;
+            d[i] = (float) ((slide + beep) * adsr(t, len, 0.01, 0.15));
+        }
+        return d;
+    }
+
+    static float[] upgradeSound() {
+        float[] d = chime(new double[]{67, 71, 74, 79}, 0.07, 6, 0.7, true);
+        for (int i = 0; i < d.length; i++) {
+            double t = i / SR;
+            d[i] += (float) (Math.exp(-t * 90) * noise() * 0.25);   // শুরুতে যান্ত্রিক ক্লিক
+        }
+        return d;
+    }
+
+    /** গাঢ়, ধীর স্পন্দনের পরিবেশ — ভূগর্ভ ও কারখানার স্টেজের জন্য */
+    static float[] musicDark() {
+        double loopLen = 28;
+        double overlap = 2.0;
+        float[] d = buf(loopLen + overlap, MUSIC_SR);
+        Lp padLp = new Lp(cutoffToA(500, MUSIC_SR));
+        Lp noiseLp = new Lp(cutoffToA(300, MUSIC_SR));
+        double[] roots = {38, 36, 41, 34};
+        for (int i = 0; i < d.length; i++) {
+            double t = i / MUSIC_SR;
+            double tt = t % loopLen;
+            double root = roots[(int) (tt / 7) % roots.length];
+            double beat = tt % 1.75;                                   // ধীর হৃদস্পন্দনের মতো স্পন্দন
+            double thump = Math.exp(-beat * 9) * sine((60 - 20 * Math.min(beat, 0.3)) * beat) * 0.55;
+            double pad = saw(midi(root) * t) * 0.14 + saw(midi(root + 7) * 1.003 * t) * 0.1 + sine(midi(root - 12) * t) * 0.25;
+            double drone = padLp.f(pad) * (0.65 + 0.35 * sine(t / 14));
+            double rumble = noiseLp.f(noise()) * (0.35 + 0.35 * sine(t / 9));
+            double metal = (tt % 7 > 5.4 && tt % 7 < 5.9) ? sine(midi(root + 31) * t) * Math.exp(-((tt % 7) - 5.4) * 6) * 0.08 : 0;
+            d[i] = (float) (thump + drone + rumble * 0.6 + metal);
+        }
+        return loopable(d, (int) (overlap * MUSIC_SR));
+    }
+
     // ------------------------------------------------------------------ main
     public static void main(String[] args) throws Exception {
         File dir = new File(args.length > 0 ? args[0] : "src/main/resources/sounds");
@@ -466,5 +526,10 @@ public class AudioGenerator {
         write(dir, "gameover", gameOver(), SR, 0.85);
         write(dir, "music_menu", musicMenu(), MUSIC_SR, 0.5);
         write(dir, "music_boss", musicBoss(), MUSIC_SR, 0.55);
+        write(dir, "key", chime(new double[]{84, 88, 91}, 0.09, 6, 0.8, true), SR, 0.7);
+        write(dir, "generator_on", generatorOn(), SR, 0.85);
+        write(dir, "door_open", doorOpen(), SR, 0.7);
+        write(dir, "upgrade", upgradeSound(), SR, 0.75);
+        write(dir, "music_dark", musicDark(), MUSIC_SR, 0.8);
     }
 }

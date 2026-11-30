@@ -28,6 +28,7 @@ public class SoundManager {
     /** মিউজিক ট্র্যাক */
     public enum Track {
         MENU("music_menu"),
+        DARK("music_dark"),
         GAME("music"),
         BOSS("music_boss");
 
@@ -50,7 +51,9 @@ public class SoundManager {
             // মিশন ও ওয়েভ
             "wave", "mission", "achievement",
             // মেনু
-            "click", "ui_hover", "ui_back", "whoosh"
+            "click", "ui_hover", "ui_back", "whoosh",
+            // কাম্পেইন উদ্দেশ্য ও আপগ্রেড
+            "key", "generator_on", "door_open", "upgrade"
     };
 
     private static final double MUSIC_GAIN = 0.7;   // মিউজিক স্লাইডারের সর্বোচ্চ মান আসল আওয়াজের কত অংশ

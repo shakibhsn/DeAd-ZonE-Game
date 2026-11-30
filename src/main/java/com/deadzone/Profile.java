@@ -88,10 +88,11 @@ public final class Profile {
         if (r.seconds() < MIN_SECONDS) {
             return null;
         }
-        boolean bestScore = r.score() > getBestScore();
-        boolean bestTime = r.seconds() > getBestTime();
-        boolean bestWave = r.wave() > getBestWave();
-        int rank = Leaderboard.rankFor(Settings.Difficulty.fromLabel(r.mode()), r.score());
+        boolean campaign = r.mode().startsWith("Campaign");        // কাম্পেইন খেলা Endless এর সেরা স্কোর/সময়/ওয়েভ বা লিডারবোর্ডে মেশে না
+        boolean bestScore = !campaign && r.score() > getBestScore();
+        boolean bestTime = !campaign && r.seconds() > getBestTime();
+        boolean bestWave = !campaign && r.wave() > getBestWave();
+        int rank = campaign ? 0 : Leaderboard.rankFor(Settings.Difficulty.fromLabel(r.mode()), r.score());
 
         if (bestScore) {
             Settings.PREFS.putInt("profile.bestScore", r.score());

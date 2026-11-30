@@ -22,11 +22,12 @@ import javafx.stage.Stage;
  */
 public class Main extends Application implements Ui.Actions {
 
-    private enum State { MENU, PLAYING, PAUSED, GAME_OVER }
+    private enum State { MENU, PLAYING, PAUSED, GAME_OVER, STAGE_COMPLETE }
 
     private static final double BLUR_RADIUS = 4;   // পজ ও গেম ওভারে খেলার দৃশ্য ঝাপসা
 
     private State state = State.MENU;
+    private int currentStage = -1;       // -১ = Endless Survival, নইলে কাম্পেইন স্টেজের index
 
     private final Input input = new Input();
     private final MenuBackdrop backdrop = new MenuBackdrop();
@@ -103,8 +104,10 @@ public class Main extends Application implements Ui.Actions {
                 } else if (state == State.PLAYING) {
                     game.update(dt, input);
                     // বস থাকলে উত্তেজনার মিউজিক, চলে গেলে স্বাভাবিক মিউজিকে ফেরা
-                    sound.playTrack(game.getBoss() != null ? SoundManager.Track.BOSS : SoundManager.Track.GAME, 1.2);
-                    if (game.isOver()) {
+                    sound.playTrack(game.getBoss() != null ? SoundManager.Track.BOSS : stageTrack(), 1.2);
+                    if (game.isStageComplete()) {
+                        stageComplete();
+                    } else if (game.isOver()) {
                         gameOver();
                     }
                 }
@@ -126,12 +129,56 @@ public class Main extends Application implements Ui.Actions {
     // =========================== Ui.Actions ===========================
     @Override
     public void start() {
+        begin(-1);                       // মেনুর START GAME = Endless Survival (আগের মতোই)
+    }
+
+    @Override
+    public void startCampaign(int stageIndex) {
+        if (Campaign.isUnlocked(stageIndex)) {
+            begin(stageIndex);
+        }
+    }
+
+    /** পজ/গেম ওভার/স্টেজ শেষের RESTART: যে মোডে ছিলাম সেটাই আবার */
+    @Override
+    public void restart() {
+        begin(currentStage);
+    }
+
+    // stageIndex < 0 = Endless Survival, নইলে কাম্পেইন স্টেজ (০ থেকে)
+    private void begin(int stageIndex) {
         input.clear();
         canvas.setEffect(null);
-        game.reset(Settings.getDifficulty(), Math.max(Profile.getBestScore(), Leaderboard.bestScore()));
+        currentStage = stageIndex;
+        int best = Math.max(Profile.getBestScore(), Leaderboard.bestScore());
+        if (stageIndex < 0) {
+            game.reset(Settings.getDifficulty(), best);
+        } else {
+            game.startStage(Campaign.STAGES.get(stageIndex), Settings.getDifficulty(), best);
+        }
         state = State.PLAYING;
         ui.hideAll();
-        sound.playTrack(SoundManager.Track.GAME, 1.0);
+        sound.playTrack(stageTrack(), 1.0);
+    }
+
+    // স্টেজ অনুযায়ী মিউজিক: ভূগর্ভ ও কারখানায় গাঢ় ট্র্যাক; Endless ও বাকিগুলোতে আগের খেলার মিউজিক
+    private SoundManager.Track stageTrack() {
+        return currentStage == 3 || currentStage == 4 ? SoundManager.Track.DARK : SoundManager.Track.GAME;
+    }
+
+    // স্টেজের লক্ষ্য পূর্ণ: অগ্রগতি সেভ (পরের স্টেজ খোলা) ও স্টেজ-শেষ পর্দা
+    private void stageComplete() {
+        state = State.STAGE_COMPLETE;
+        sound.fadeOutMusic(1.5);
+        input.clear();
+        canvas.setEffect(new GaussianBlur(BLUR_RADIUS));
+        int stars = game.getStageStars();
+        boolean first = Campaign.complete(currentStage, game.getScore(), stars, (int) game.getTime());
+        if (currentStage == Campaign.stageCount() - 1) {
+            ui.showVictory(game, stars);                 // শেষ স্টেজ: বিজয়ের পর্দা
+        } else {
+            ui.showStageComplete(game, currentStage, first, stars);
+        }
     }
 
     @Override
@@ -146,6 +193,7 @@ public class Main extends Application implements Ui.Actions {
     @Override
     public void toMenu() {
         state = State.MENU;
+        currentStage = -1;
         canvas.setEffect(null);
         game.reset(Settings.getDifficulty(), Math.max(Profile.getBestScore(), Leaderboard.bestScore()));   // আগের খেলার অগ্রগতি জমা হয়ে যায়
         ui.showMenu();
@@ -171,7 +219,7 @@ public class Main extends Application implements Ui.Actions {
         sound.fadeOutMusic(1.5);
         input.clear();
         canvas.setEffect(new GaussianBlur(BLUR_RADIUS));
-        ui.showGameOver(game, Leaderboard.qualifies(game.getDifficulty(), game.getScore()));
+        ui.showGameOver(game, currentStage < 0 && Leaderboard.qualifies(game.getDifficulty(), game.getScore()));   // কাম্পেইন স্কোর লিডারবোর্ডে যায় না
     }
 
     /** অ্যাপ বন্ধ হওয়ার সময়: চলমান খেলার অগ্রগতি (মোট জম্বি ইত্যাদি) সেভ */

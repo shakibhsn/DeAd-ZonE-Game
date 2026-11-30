@@ -131,7 +131,7 @@ public class Phase6Test {
         // ================= 2. every button works =================
         List<Button> menuButtons = new ArrayList<>();
         buttons(ui.panes().get(0), menuButtons);
-        check("main menu has 7 buttons", menuButtons.size() == 7);
+        check("main menu has 8 buttons", menuButtons.size() == 8);
         calls = 0;
         find(ui, "START GAME", ui.panes().get(0)).fire();
         check("START GAME -> start()", lastCall.equals("start"));

@@ -56,7 +56,7 @@ public class Zombie extends Entity {
     }
 
     /** বসের অবস্থা (state machine): এক সময়ে একটাই কাজ করে */
-    private enum BossState { CHASE, CHARGE_WINDUP, CHARGING, STOMP_WINDUP, STOMP_AIR, RECOVER }
+    private enum BossState { CHASE, CHARGE_WINDUP, CHARGING, STOMP_WINDUP, STOMP_AIR, RECOVER, ROAR, SUMMON, SPIT_WINDUP }
 
     // ---- স্পিটারের নিয়ম ----
     private static final double SPITTER_MIN_RANGE = 210;   // এর কাছে এলে পিছিয়ে যায়
@@ -111,6 +111,20 @@ public class Zombie extends Entity {
     private double airTime = 0;
     private boolean pendingShockwave = false;
     private boolean enraged = false;
+    private boolean advanced = false;        // কাম্পেইনের শেষ বস: তিন ধাপ
+    private int phase = 1;
+    private boolean pendingRoar = false;
+    private boolean pendingSummon = false;
+    private int pendingVolley = 0;
+    private double summonTimer = 8;
+    private double echoTimer = 0;            // ধাপ ৩ এ স্টম্পের দ্বিতীয় ঢেউ
+
+    // ট্যাংক
+    private double slamCooldown = 3 + Math.random() * 3;
+    private double slamWindup = 0;
+
+    // সাধারণ জম্বির ঝাঁপ (walker surge)
+    private double surgeAt = 2 + Math.random() * 4;
 
     public Zombie(Type type, double x, double groundY, double speedMultiplier, double healthBonusMultiplier) {
         super(x, groundY - type.h, type.w, type.h);
@@ -184,6 +198,12 @@ public class Zombie extends Entity {
         attackAnim = Math.max(0, attackAnim - dt);
         pounceAnim = Math.max(0, pounceAnim - dt);
         time = time + dt;
+        if (echoTimer > 0) {
+            echoTimer = echoTimer - dt;
+            if (echoTimer <= 0) {
+                pendingShockwave = true;       // ধাপ ৩: দ্বিতীয় ঢেউ
+            }
+        }
 
         double dx = player.getCenterX() - getCenterX();
         double dy = player.getCenterY() - getCenterY();
@@ -195,6 +215,13 @@ public class Zombie extends Entity {
         } else {
             switch (type) {
                 case SPITTER -> target = spitterAi(dt, dx, dy);
+                case BRUTE -> {
+                    target = chase(dx);
+                    if (bruteSlamAi(dt, dx, dy)) {
+                        target = 0;
+                        busy = true;
+                    }
+                }
                 case BOSS -> {
                     target = bossAi(dt, dx);
                     busy = bossState != BossState.CHASE;
@@ -250,9 +277,55 @@ public class Zombie extends Entity {
     private double chase(double dx) {
         if (Math.abs(dx) > 10) {
             facingRight = dx > 0;
-            return Math.signum(dx) * speed;
+            double mult = 1.0;
+            if (type == Type.WALKER) {                       // সাধারণ জম্বি মাঝে মাঝে হঠাৎ ঝাঁপ দিয়ে এগোয় (০.৬ সেকেন্ড, ১.৭ গুণ)
+                if (time >= surgeAt && time < surgeAt + 0.6 && Math.abs(dx) > 120) {
+                    mult = 1.7;
+                } else if (time >= surgeAt + 0.6) {
+                    surgeAt = time + 3 + Math.random() * 3;
+                }
+            }
+            return Math.signum(dx) * speed * mult;
         }
         return 0;
+    }
+
+    // ---- বসের ঘটনা: Game একবার করে নেয় ----
+    public int getPhase() {
+        return phase;
+    }
+
+    public boolean isAdvanced() {
+        return advanced;
+    }
+
+    /** কাম্পেইনের শেষ বস বানানো: তিন ধাপ, মিনিয়ন, থুতুর ঝাঁক */
+    public void setAdvanced(boolean on) {
+        this.advanced = on;
+    }
+
+    public boolean takeRoar() {
+        boolean r = pendingRoar;
+        pendingRoar = false;
+        return r;
+    }
+
+    public boolean takeSummon() {
+        boolean r = pendingSummon;
+        pendingSummon = false;
+        return r;
+    }
+
+    /** থুতুর ঝাঁকে কয়টি ছুড়তে হবে (না থাকলে ০) */
+    public int takeSpitVolley() {
+        int n = pendingVolley;
+        pendingVolley = 0;
+        return n;
+    }
+
+    /** ভিড়ে জম্বিরা এক জায়গায় জমে না যাক — Game ছোট ধাক্কা দেয় */
+    public void nudgeX(double dxPixels) {
+        x = x + dxPixels;
     }
 
     // ---------- স্পিটার: দূরত্ব রাখে, দাঁড়িয়ে থুতু ছোড়ে ----------
@@ -306,30 +379,71 @@ public class Zombie extends Entity {
     }
 
     // ---------- বস: অবস্থা-যন্ত্র (state machine) ----------
+    // advanced (কাম্পেইনের শেষ বস) = তিন ধাপ: ১) চার্জ+স্টম্প  ২) মিনিয়ন ডাকে, দ্রুত  ৩) অ্যাসিড থুতুর ঝাঁক, দ্বিগুণ স্টম্প।
+    // advanced নয় (Endless এর বস) = আগের মতোই: অর্ধেক স্বাস্থ্যে রেগে যায়।
+    private void updateBossPhase() {
+        double ratio = (double) health / maxHealth;
+        int np = !advanced ? (ratio <= 0.5 ? 2 : 1) : (ratio > 2.0 / 3 ? 1 : ratio > 1.0 / 3 ? 2 : 3);
+        if (np > phase) {
+            phase = np;
+            if (advanced) {                      // নতুন ধাপে গর্জন: এক সেকেন্ড থেমে দাঁড়ায় (প্লেয়ারের শ্বাস নেওয়ার সুযোগ)
+                bossState = BossState.ROAR;
+                bossTimer = 1.0;
+                pendingRoar = true;
+            }
+        }
+        enraged = phase >= 2;
+    }
+
+    private double phaseSpeed() {
+        return phase >= 3 ? 1.45 : phase == 2 ? 1.25 : 1.0;
+    }
+
+    private double abilityCooldown() {
+        return phase >= 3 ? 1.7 : phase == 2 ? 2.4 : 3.6;
+    }
+
     private double bossAi(double dt, double dx) {
-        enraged = health * 2 <= maxHealth;             // অর্ধেক স্বাস্থ্যে রেগে যায়: দ্রুত ও ঘন ঘন আক্রমণ
+        updateBossPhase();
         bossTimer = bossTimer - dt;
         abilityTimer = abilityTimer - dt;
+        summonTimer = summonTimer - dt;
         double dir = dx >= 0 ? 1 : -1;
 
         switch (bossState) {
+            case ROAR -> {
+                facingRight = dx > 0;
+                if (bossTimer <= 0) {
+                    bossState = BossState.CHASE;
+                    abilityTimer = 1.0;
+                }
+                return 0;
+            }
             case CHASE -> {
-                double chaseSpeed = speed * (enraged ? 1.35 : 1.0);
-                if (abilityTimer <= 0 && onGround && Math.abs(dx) < 720) {
-                    boolean farAway = Math.abs(dx) > 260;
-                    // দূরে থাকলে চার্জ, কাছে থাকলে স্টম্প; রাগলে মাঝে মাঝে উল্টোটাও
-                    boolean charge = farAway ^ (enraged && Math.random() < 0.3);
+                if (abilityTimer <= 0 && onGround && Math.abs(dx) < 760) {
                     facingRight = dx > 0;
-                    if (charge) {
-                        bossState = BossState.CHARGE_WINDUP;
-                        bossTimer = enraged ? 0.6 : 0.85;
+                    double dist = Math.abs(dx);
+                    if (advanced && phase >= 2 && summonTimer <= 0) {            // মিনিয়ন ডাকা
+                        bossState = BossState.SUMMON;
+                        bossTimer = 0.7;
+                        summonTimer = 11;
+                    } else if (advanced && phase >= 3 && Math.random() < 0.4) {   // থুতুর ঝাঁক (কাছে-দূরে যেকোনো দূরত্বে)
+                        bossState = BossState.SPIT_WINDUP;
+                        bossTimer = 0.6;
                     } else {
-                        bossState = BossState.STOMP_WINDUP;
-                        bossTimer = enraged ? 0.45 : 0.65;
+                        // দূরে থাকলে চার্জ, কাছে থাকলে স্টম্প; রাগলে মাঝে মাঝে উল্টোটাও
+                        boolean charge = (dist > 260) ^ (enraged && Math.random() < 0.3);
+                        if (charge) {
+                            bossState = BossState.CHARGE_WINDUP;
+                            bossTimer = phase >= 2 ? 0.6 : 0.85;
+                        } else {
+                            bossState = BossState.STOMP_WINDUP;
+                            bossTimer = phase >= 2 ? 0.45 : 0.65;
+                        }
                     }
                     return 0;
                 }
-                return chase(dx) != 0 ? Math.signum(dx) * chaseSpeed : 0;
+                return chase(dx) != 0 ? Math.signum(dx) * speed * phaseSpeed() : 0;
             }
             case CHARGE_WINDUP -> {
                 facingRight = dx > 0;                  // লক্ষ্য ঠিক করে (প্রস্তুতির শেষে দিক স্থির)
@@ -362,14 +476,52 @@ public class Zombie extends Entity {
                 airTime = airTime + dt;
                 return dir * 110;
             }
+            case SUMMON -> {
+                facingRight = dx > 0;
+                if (bossTimer <= 0) {
+                    pendingSummon = true;              // Game মিনিয়ন বানায়
+                    bossState = BossState.RECOVER;
+                    bossTimer = 0.5;
+                }
+                return 0;
+            }
+            case SPIT_WINDUP -> {
+                facingRight = dx > 0;
+                if (bossTimer <= 0) {
+                    pendingVolley = 3;                 // Game তিনটি থুতু ছোড়ে
+                    bossState = BossState.RECOVER;
+                    bossTimer = 0.6;
+                }
+                return 0;
+            }
             default -> {   // RECOVER: হাঁপাচ্ছে — এই সময়টাই প্লেয়ারের সুযোগ
                 if (bossTimer <= 0) {
                     bossState = BossState.CHASE;
-                    abilityTimer = enraged ? 2.2 : 3.6;
+                    abilityTimer = abilityCooldown();
                 }
                 return 0;
             }
         }
+    }
+
+    // ---------- ট্যাংকের মাটিতে থাবড়া (ছোট শকওয়েভ) ----------
+    private boolean bruteSlamAi(double dt, double dx, double dy) {
+        slamCooldown = slamCooldown - dt;
+        if (slamWindup > 0) {
+            slamWindup = slamWindup - dt;
+            facingRight = dx > 0;
+            if (slamWindup <= 0) {
+                pendingShockwave = true;
+                slamCooldown = 6 + Math.random() * 3;
+            }
+            return true;                                // প্রস্তুতির সময় দাঁড়িয়ে থাকে
+        }
+        if (onGround && slamCooldown <= 0 && Math.abs(dx) < 230 && Math.abs(dy) < 80) {
+            slamWindup = 0.55;
+            attackAnim = 0.55;                          // হাত তুলে নামানোর ভঙ্গি (আগের brute অ্যানিমেশন)
+            return true;
+        }
+        return false;
     }
 
     // চলার পরে বসের অবস্থা: দেয়ালে ঠেকলে চার্জ থামে, লাফিয়ে নামলে শকওয়েভ
@@ -380,6 +532,9 @@ public class Zombie extends Entity {
         }
         if (bossState == BossState.STOMP_AIR && onGround && airTime > 0.15) {
             pendingShockwave = true;
+            if (advanced && phase >= 3) {
+                echoTimer = 0.35;                       // ধাপ ৩: দ্বিতীয় ঢেউ একটু পরে
+            }
             bossState = BossState.RECOVER;
             bossTimer = 0.6;
         }
@@ -527,6 +682,20 @@ public class Zombie extends Entity {
                     sy = 1.1;
                     sx = 0.92;
                 }
+                case ROAR -> {              // গর্জন: পেছনে ঝুঁকে কাঁপে
+                    off = (Math.random() - 0.5) * 4;
+                    lean = -dir * 12;
+                    sy = 1.08;
+                    sx = 1.05;
+                }
+                case SUMMON -> {            // দুই হাত তুলে ডাকে
+                    sy = 1.12;
+                    lean = -dir * 4;
+                }
+                case SPIT_WINDUP -> {       // মাথা পেছনে, থুতু জমায়
+                    lean = -dir * 16;
+                    sx = 1.08;
+                }
                 case RECOVER -> {           // হাঁপাচ্ছে
                     lean = dir * 6;
                     sy = 0.95 + 0.02 * Math.sin(time * 14);
@@ -615,6 +784,9 @@ public class Zombie extends Entity {
             case BOSS:
                 if (bossState == BossState.CHARGE_WINDUP) {
                     return Color.rgb(255, 40, 20, 0.35 + 0.25 * Math.sin(time * 25));
+                }
+                if (phase >= 3) {
+                    return Color.rgb(200, 10, 40, 0.45 + 0.15 * Math.sin(time * 8));   // ধাপ ৩: স্পন্দিত গাঢ় লাল
                 }
                 return enraged ? Color.rgb(230, 20, 20, 0.45) : Color.rgb(120, 20, 150, 0.35);
             default:

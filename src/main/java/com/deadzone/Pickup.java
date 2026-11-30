@@ -18,7 +18,10 @@ public class Pickup extends Entity {
         AMMO_RIFLE("item_ammo_rifle.png", AmmoType.RIFLE, null),
         WEAPON_SHOTGUN("item_shotgun.png", null, WeaponType.SHOTGUN),
         WEAPON_SMG("item_smg.png", null, WeaponType.SMG),
-        WEAPON_RIFLE("item_rifle.png", null, WeaponType.RIFLE);
+        WEAPON_RIFLE("item_rifle.png", null, WeaponType.RIFLE),
+        ARMOR("item_armor.png", null, null),            // বর্ম: পরের কিছু ক্ষতি শুষে নেয়
+        ADRENALINE("item_adrenaline.png", null, null),  // ১০ সেকেন্ড দ্রুত দৌড়
+        UPGRADE_KIT("item_upgrade.png", null, null);    // U চেপে বর্তমান অস্ত্র আপগ্রেড
 
         final String icon;
         final AmmoType ammo;       // ammo পিকআপ হলে কোন ধরনের
@@ -111,6 +114,8 @@ public class Pickup extends Entity {
 
         // আইটেমের চারপাশে ম্লান আভা
         Color glow = kind == Kind.HEALTH ? Color.rgb(80, 220, 110, 0.28)
+                : kind == Kind.ARMOR ? Color.rgb(90, 150, 255, 0.3) : kind == Kind.ADRENALINE ? Color.rgb(255, 90, 150, 0.3)
+                : kind == Kind.UPGRADE_KIT ? Color.rgb(255, 215, 60, 0.35)
                 : kind.isWeapon() ? Color.rgb(255, 180, 60, 0.3)
                 : Color.rgb(255, 230, 120, 0.25);
         gc.setFill(glow);

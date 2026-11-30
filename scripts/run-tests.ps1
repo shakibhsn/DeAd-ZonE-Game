@@ -57,7 +57,7 @@ $tests = Get-ChildItem -Recurse "src\test\java" -Filter *.java | ForEach-Object 
 if ($LASTEXITCODE -ne 0) { throw "Compilation failed" }
 Copy-Item -Recurse -Force "src\main\resources\*" $classes
 
-$suites = @("Phase1Test", "Phase2Test", "Phase3Test", "Phase5Test", "Phase6Test", "Phase7Test", "MapTest", "FixesTest", "CombatFxTest", "StressTest")
+$suites = @("Phase1Test", "Phase2Test", "Phase3Test", "Phase5Test", "Phase6Test", "Phase7Test", "MapTest", "FixesTest", "CombatFxTest", "CampaignTest", "StageTest", "BossAiTest", "ObjectiveTest", "HudLayoutTest", "StressTest")
 $failed = @()
 foreach ($s in $suites) {
     Write-Host ""
@@ -69,7 +69,7 @@ foreach ($s in $suites) {
 }
 
 # restart-persistence checks: write in one process, read in a fresh process
-foreach ($s in @("Phase5Test", "Phase7Test")) {
+foreach ($s in @("Phase5Test", "Phase7Test", "CampaignTest", "ObjectiveTest")) {
     Write-Host ""
     Write-Host "=== $s persistence across restart ===" -ForegroundColor Cyan
     & java "-Ddeadzone.test=1" "-Xmx128m" -cp "$classes;$cp" "com.deadzone.$s" $outDir write 2>&1 | Out-Null

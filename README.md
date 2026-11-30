@@ -1,9 +1,15 @@
-# Dead Zone
+﻿# Dead Zone
 
 **A side-scrolling zombie survival game for the desktop, written in Java and JavaFX.**
 Scavenge limited ammo, fight five kinds of zombies, take down bosses, complete missions, unlock badges and climb your own local leaderboard, all in a dark pixel-art apocalypse.
 
 ![Main menu](docs/screenshots/menu.png)
+
+| | |
+|---|---|
+| ![Dark Forest](docs/screenshots/stage2_forest.png) | ![Underground](docs/screenshots/stage4_underground.png) |
+| ![Last Stand](docs/screenshots/stage6_last_stand.png) | ![Campaign HUD](docs/screenshots/campaign_hud.png) |
+| ![Stage select](docs/screenshots/campaign_select.png) | ![Victory](docs/screenshots/victory.png) |
 
 | | |
 |---|---|
@@ -29,11 +35,11 @@ Scavenge limited ammo, fight five kinds of zombies, take down bosses, complete m
 - **Five zombie types with their own AI and attack animations:** Walker, Runner (pounces), Tank (slams), Spitter (keeps its distance and spits acid) and a **Boss** with charge and stomp attacks that enrages at half health.
 - **Four weapons with real trade-offs:** Pistol, Shotgun, SMG (automatic, spread grows as you keep firing) and Rifle (slow, hard-hitting, pierces two zombies). Ammo is **limited**: shared per ammo type, with a hard cap, and no free reloads.
 - **Loot:** zombie drops, ammo crates, hidden supply boxes, health packs and weapon pickups.
-- **Waves and bosses:** zombies get tougher every 40 seconds, and a boss arrives every fifth wave.
+- **Two modes:** Endless Survival (waves and bosses every fifth wave) and a six-stage **Campaign** with objectives, keys, generators, stars and a three-phase final boss.
 - **Missions and achievements:** five mission chains (kills, survival time, ammo collected, boss kills, map exploration) that pay bonus score, plus 14 permanent badges.
 - **Player profile:** name, personal bests (score, survival time, wave), total zombies killed, games played, play time, and your last 20 games.
 - **Local top-10 leaderboard**, sorted by score and saved between sessions.
-- **Polished presentation:** animated main menu, pixel-art HUD with a weapon inventory bar, pause and game-over screens, settings (music and sound volume, screen shake, difficulty), three music tracks (menu, game, boss) and 30 sound effects.
+- **Polished presentation:** animated main menu, pixel-art HUD with a weapon inventory bar, pause and game-over screens, settings (music and sound volume, screen shake, difficulty), three music tracks (menu, game, boss) and 34 sound effects.
 - **Responsive controls:** coyote time, jump buffering, variable jump height, recoil, muzzle flash and screen shake.
 
 ## Download and play
@@ -60,11 +66,39 @@ The game ships with its own Java runtime. Windows may show a "SmartScreen" warni
 | `F` or right click | Melee (needs no ammo) |
 | `1`-`4`, `Q`, mouse wheel | Switch weapon |
 | `E` | Open ammo crates and supply boxes |
+| `U` | Upgrade the current weapon (needs an Upgrade Kit) |
 | `H` | Show or hide the mission list |
 | `Esc` / `P` | Pause |
 | `M` | Mute |
 
 ## How the game works
+
+### Campaign mode
+
+Pick **CAMPAIGN** in the main menu for six hand-built stages. Endless Survival (`START GAME`) is unchanged.
+
+| # | Stage | Environment | Objectives (then reach the exit) |
+|---|---|---|---|
+| 1 | The Fallen City | Ruined streets | Collect 3 survival supplies |
+| 2 | The Dark Forest | Pine forest, fog | Find the hidden key, collect 2 supplies |
+| 3 | The Silent Hospital | Corridors, flickering lights | Find the keycard, defeat 2 Spitters |
+| 4 | The Underground | Pitch dark tunnel, torch light | Activate 2 generators, survive 60 s |
+| 5 | The Dead Factory | Girders, gears, fire barrels | Activate 3 generators, defeat 2 Tanks |
+| 6 | The Last Stand | Burning city arena | Defeat THE WARDEN, then escape |
+
+- Every stage has its own background, tiles, obstacles, lighting, zombie ambush points, ammo crates and hidden supply boxes.
+- The exit door is **locked (red)** until every objective is done, then turns **green**. The objectives checklist, the exit arrow and the stage progress bar are shown in the HUD.
+- Walk into supply caches and keys to collect them; press `E` next to a generator to start it.
+- Finish a stage to unlock the next. Completed stages can be replayed. You earn up to 3 stars per stage: 1 for finishing, +1 for finishing with 50+ health, +1 for beating the par time.
+- Starting weapons grow with the campaign: pistol (stages 1-2), + shotgun (3), + SMG (5), + rifle (6). Ammo is always limited.
+- **THE WARDEN** (final boss) has three phases: charge and stomp; then it calls minions and moves faster; then acid spit volleys and double shockwaves.
+- Progress (unlocked stages, stars, best score and time per stage) is saved locally. Campaign games do not touch your Endless leaderboard or personal bests.
+
+### Loot and upgrades
+
+- **Armor** absorbs 60% of incoming damage until it runs out (max 50). **Adrenaline** gives +25% run speed for 10 s.
+- **Upgrade Kit** (rare, from supply boxes and bosses): press `U` to upgrade the current weapon: level 1 bigger magazine and faster reload, level 2 faster fire rate, level 3 +1 damage per bullet.
+- Ammo crates give more on Easy and less on Hard. Reserves stay capped, and reloading never creates ammo.
 
 ### Zombies
 
@@ -163,6 +197,7 @@ To reset everything, delete that key or folder while the game is closed.
 src/main/java/com/deadzone/
   Launcher, Main         entry point, window, game loop, state changes
   Game, Level, Camera    rules, map and scrolling
+  Campaign, StageTheme, StageGoals, StageItem   campaign stages, environments, objectives and world items
   Player, Zombie, Spit   entities and AI
   WeaponType, WeaponState, AmmoType, AmmoPool, Bullet, Pickup, LootBox   weapons, ammo and loot
   Stat, MissionTracker, Achievements     missions and badges
@@ -193,6 +228,8 @@ powershell -ExecutionPolicy Bypass -File scripts\run-tests.ps1
 | `Phase5Test` | Missions, achievements, persistence across restarts |
 | `Phase6Test` | Every UI button, settings, music, and the sound hooks |
 | `Phase7Test` | Profile, personal bests, leaderboard sorting, history, persistence across restarts |
+| `FixesTest`, `CombatFxTest` | Emergency crates, pause/mute audio, per-difficulty leaderboards; combat animations and effects |
+| `CampaignTest`, `StageTest`, `ObjectiveTest`, `BossAiTest`, `MapTest` | Campaign flow and saves, the six environments (walk-through to the exit), objectives, loot, upgrades, stars, boss phases |
 | `StressTest` | Random play for many simulated minutes: invariants, memory and speed |
 
 ## Troubleshooting
@@ -208,3 +245,4 @@ powershell -ExecutionPolicy Bypass -File scripts\run-tests.ps1
 - **Audio:** every sound effect and music track is original and synthesized by code in [`tools/AudioGenerator.java`](tools/AudioGenerator.java) (plus a few earlier generated effects); there are no third-party recordings. The generator and its output are released as CC0 / public domain.
 - **Built with** [OpenJFX](https://openjfx.io/) (GPL v2 with Classpath Exception).
 - **License:** no license has been chosen for this repository yet. Until one is added, all rights are reserved by the author.
+

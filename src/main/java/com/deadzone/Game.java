@@ -2,6 +2,9 @@ package com.deadzone;
 
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.paint.Color;
+import javafx.scene.paint.CycleMethod;
+import javafx.scene.paint.RadialGradient;
+import javafx.scene.paint.Stop;
 import javafx.scene.shape.ArcType;
 
 import java.util.ArrayList;
@@ -19,12 +22,18 @@ public class Game {
     private static final Color BRASS = Color.rgb(230, 180, 60);
     private static final Color ACID = Color.rgb(120, 220, 50);
     private static final Color DUST = Color.rgb(150, 125, 95);
+    private static final Color SMOKE = Color.rgb(110, 105, 110);
     private static final double HIT_PAD = 4;           // গুলির সংঘর্ষে জম্বির হিটবক্স কতটা মোটা ধরা হয়
     private static final double SHAKE_DECAY = 2.4;     // কাঁপুনি কত দ্রুত থামে
     private static final double MAX_SHAKE_PIXELS = 14; // সবচেয়ে বড় কাঁপুনিতে সর্বোচ্চ কত পিক্সেল সরে
 
     private final SoundManager sound;
-    private final Level level = new Level(Config.LEVEL_WIDTH);
+    private final Level endlessLevel = new Level(Config.LEVEL_WIDTH);
+    private Level level = endlessLevel;      // কাম্পেইন স্টেজে স্টেজের নিজস্ব Level বসে
+
+    // কাম্পেইন: null = Endless Survival (আগের মতো)। stage থাকলে সেটার সেটিং প্রযোজ্য।
+    private Campaign.Stage stage;
+    private boolean stageComplete;
     private final Camera camera = new Camera();
     private final Background background = new Background(Config.WIDTH, Config.HEIGHT);
     private final Player player = new Player(200, Level.GROUND_Y - Player.HEIGHT);
@@ -88,6 +97,16 @@ public class Game {
     public void reset(Settings.Difficulty newDifficulty, int best) {
         recordRun();                    // আগের খেলা (বাকি থাকলে) প্রোফাইলে জমা, তারপর সব নতুন
         runRecorded = false;
+        stage = null;
+        level = endlessLevel;                // Endless: আগের ম্যাপ ও পরিবেশ
+        background.setTheme(null);
+        ambushes.clear();
+        stageComplete = false;
+        bossSpawned = false;
+        goals = null;
+        stageItems.clear();
+        upgradeKits = 0;
+        promptItem = null;
         runResult = null;
         difficulty = newDifficulty;
         bestScore = best;
@@ -152,7 +171,8 @@ public class Game {
 
     /** স্কোর = জম্বি মারার পয়েন্ট + বেঁচে থাকা প্রতি সেকেন্ডের পয়েন্ট */
     public int getScore() {
-        return killScore + (int) time * Config.SCORE_PER_SECOND + missions.getBonusScore();
+        // Endless এর মিশন-বোনাস কাম্পেইনে ধরা হয় না (কাম্পেইনের নিজস্ব উদ্দেশ্য আছে)
+        return killScore + (int) time * Config.SCORE_PER_SECOND + (stage == null ? missions.getBonusScore() : 0);
     }
 
     public int getBestScore() {
@@ -177,7 +197,7 @@ public class Game {
 
     /** এখন বস-ওয়েভ চলছে? (ব্যানারে "BOSS" দেখাতে) */
     public boolean isBossWave() {
-        return isBossWaveNumber(wave);
+        return stage == null && isBossWaveNumber(wave);
     }
 
     /** জীবিত বস (না থাকলে null) — HUD এর বড় স্বাস্থ্য-বারের জন্য */
@@ -212,19 +232,19 @@ public class Game {
 
     // =========================== update ===========================
     public void update(double dt, Input input) {
-        if (over) {
+        if (over || stageComplete) {
             return;
         }
 
         time = time + dt;
-        int newWave = 1 + (int) (time / Config.WAVE_SECONDS);
+        int newWave = baseWave() + (int) (time / Config.WAVE_SECONDS);
         if (newWave != wave) {
             wave = newWave;
             waveBanner = 2.5;
             sound.play("wave", 0.7);
             spawnBoxes(Config.BOXES_PER_WAVE);
             showToast("New supplies appeared!");
-            if (isBossWaveNumber(wave)) {
+            if (stage == null && isBossWaveNumber(wave)) {      // কাম্পেইনে এলোমেলো boss নয়
                 spawnBoss();
             }
         }
@@ -238,11 +258,15 @@ public class Game {
 
         updateCombat(dt, input);
         updateZombies(dt);
+        separateZombies(dt);
+        updateStageBoss();
         updateSpits(dt);
         updateBullets(dt);
         updatePickups(dt);
+        updateStageItems(dt, input);          // generator E-key must be read before the crates see it
         updateBoxes(dt, input);
         updateSpawning(dt);
+        updateAmbushes();
         updateEmergency(dt);
         updateMissions(dt);
         updateHeartbeat(dt);
@@ -255,11 +279,466 @@ public class Game {
             missions.endRun();          // এই খেলার সংখ্যা সারাজীবনের মোটে জমা ও সেভ
             recordRun();                // প্রোফাইল ও খেলার ইতিহাসে জমা
             sound.play("gameover", 0.9);
+        } else if (stage != null && isStageGoalReached()) {
+            // কাম্পেইন লক্ষ্য পূর্ণ (দরজায় পৌঁছানো বা সময় টেকা): স্টেজ শেষ (অগ্রগতি সেভ করে Main)
+            stageComplete = true;
+            missions.endRun();
+            recordRun();
+            sound.play("achievement", 0.8);
         }
+    }
+
+    // ---------- বসের ঘটনা, ভিড়ের ঠেলা, স্টেজের বস ----------
+    private static final double STAGE_BOSS_ARRIVAL = 30;     // কাম্পেইনের শেষ স্টেজে বস আসে এত সেকেন্ড পর
+    private boolean bossSpawned;
+
+    private void handleBossEvents(Zombie z) {
+        if (z.takeRoar()) {                                    // নতুন ধাপে গর্জন
+            sound.play("boss_roar", 1.0);
+            addShake(0.6);
+            hurtFlash = Math.max(hurtFlash, 0.15);
+            showToast("THE WARDEN ENRAGES!  Phase " + z.getPhase() + " / 3");
+        }
+        if (z.takeSummon()) {
+            summonMinions();
+        }
+        int volley = z.takeSpitVolley();
+        for (int i = 0; i < volley; i++) {                     // তিনটি থুতু ছড়িয়ে (বামে, মাঝে, ডানে)
+            double aimX = player.getCenterX() + (i - (volley - 1) / 2.0) * 150;
+            spits.add(new Spit(z.getMouthX(), z.getMouthY(), aimX, player.getCenterY()));
+        }
+        if (volley > 0) {
+            sound.playVaried("spit", 0.9);
+            spawnBurst(z.getMouthX(), z.getMouthY(), 6, 140, ACID);
+        }
+    }
+
+    // বস ডাকলে পর্দার দুই পাশ থেকে ছোট জম্বি আসে (মোট সংখ্যার সীমা মেনে)
+    private void summonMinions() {
+        int cap = (stage == null ? 28 : stage.zombieCap()) + 4;
+        for (int i = 0; i < 3 && zombies.size() < cap; i++) {
+            boolean right = (i % 2 == 0);
+            double camX = camera.getX();
+            double x = right ? camX + Config.WIDTH + 60 + i * 50 : camX - 100 - i * 50;
+            x = Math.max(0, Math.min(level.getWidth() - 60, x));
+            zombies.add(new Zombie(i == 1 ? Zombie.Type.RUNNER : Zombie.Type.WALKER, x, Level.GROUND_Y, 1.0, 1.0));
+        }
+        showToast("The Warden calls for help!");
+        sound.playVaried("groan", 0.7);
+    }
+
+    // জম্বিরা একে অপরের ভেতর ঢুকে এক সারিতে জমে না যায় — খুব কাছাকাছি হলে ধীরে সরিয়ে দেয়
+    private void separateZombies(double dt) {
+        double push = 90 * dt;
+        for (int i = 0; i < zombies.size(); i++) {
+            Zombie a = zombies.get(i);
+            if (a.isBoss()) {
+                continue;
+            }
+            for (int j = i + 1; j < zombies.size(); j++) {
+                Zombie b = zombies.get(j);
+                if (b.isBoss() || Math.abs(a.getY() - b.getY()) > 40) {
+                    continue;
+                }
+                double d = a.getCenterX() - b.getCenterX();
+                double min = (a.getWidth() + b.getWidth()) * 0.45;
+                if (Math.abs(d) < min) {
+                    double s = (d >= 0 ? 1 : -1) * Math.min(push, (min - Math.abs(d)) / 2 + 0.01);
+                    a.nudgeX(s);
+                    b.nudgeX(-s);
+                }
+            }
+        }
+    }
+
+    // কাম্পেইনের শেষ স্টেজ: কিছুক্ষণ টিকলে "The Warden" আসে
+    private void updateStageBoss() {
+        if (stage != null && stage.hasBossGoal() && !bossSpawned && time >= STAGE_BOSS_ARRIVAL) {
+            bossSpawned = true;
+            Zombie boss = new Zombie(Zombie.Type.BOSS, spawnX(), Level.GROUND_Y, 1.0, 1.5);
+            boss.setAdvanced(true);
+            zombies.add(boss);
+            spawnBoxes(2);                                      // লড়াইয়ের জন্য বাড়তি রসদ
+            sound.play("boss_roar", 1.0);
+            addShake(0.7);
+            showToast("THE WARDEN has arrived! Defeat it to finish the campaign.");
+        }
+    }
+
+    /** শেষ-স্টেজে বস এসেছে কিনা (HUD এর লেখার জন্য) */
+    public boolean isStageBossSpawned() {
+        return bossSpawned;
+    }
+
+    /** বস আসতে আর কত সেকেন্ড (এসে গেলে ০) */
+    public double getStageBossCountdown() {
+        return bossSpawned ? 0 : Math.max(0, STAGE_BOSS_ARRIVAL - time);
+    }
+
+    // স্টেজ অনুযায়ী শুরুর অস্ত্র: ৩+ এ শটগান, ৫+ এ SMG, ৬ এ রাইফেল (গুলি সীমিতই, শুধু মজুদ ছোট)
+    private void grantStageLoadout(int stageNumber) {
+        if (stageNumber >= 3) {
+            player.giveWeapon(WeaponType.SHOTGUN, 10);
+        }
+        if (stageNumber >= 5) {
+            player.giveWeapon(WeaponType.SMG, 30);
+        }
+        if (stageNumber >= 6) {
+            player.giveWeapon(WeaponType.RIFLE, 10);
+        }
+        player.switchTo(0);
+    }
+
+    // =========================== স্টেজের পরিবেশ: লক্ষ্য, ওত-পাতা জম্বি, লুট, আলো ===========================
+    private final List<double[]> ambushes = new ArrayList<>();   // {x, Zombie.Type ordinal, count, triggered(0/1)}
+
+    // =========================== স্টেজের উদ্দেশ্য ও জিনিসপত্র (কাম্পেইন) ===========================
+    private StageGoals goals;                                   // null = Endless
+    private final List<StageItem> stageItems = new ArrayList<>();
+    private StageItem promptItem;                               // এখন E চাপলে চালু করা যায় এমন জেনারেটর
+    private double exitLockToast;
+    private int upgradeKits;
+
+    public StageGoals getGoals() {
+        return goals;
+    }
+
+    public List<StageItem> getStageItems() {
+        return stageItems;
+    }
+
+    public StageItem getPromptItem() {
+        return promptItem;
+    }
+
+    public boolean isExitOpen() {
+        return level.isExitOpen();
+    }
+
+    public int getUpgradeKits() {
+        return upgradeKits;
+    }
+
+    private boolean isStageGoalReached() {
+        return goals.allDone() && player.getCenterX() >= level.getExitX() + 20;     // সব উদ্দেশ্য শেষ + দরজা ছুঁয়েছে
+    }
+
+    /** স্টেজ শেষে তারা: ১ = শেষ করেছেন · +১ স্বাস্থ্য ≥ ৫০ · +১ নির্দিষ্ট সময়ের (par) মধ্যে */
+    public int getStageStars() {
+        if (stage == null) {
+            return 0;
+        }
+        return 1 + (player.getHealth() >= 50 ? 1 : 0) + (time <= stage.parSeconds() ? 1 : 0);
+    }
+
+    // ক্যাশ/চাবি গায়ে লাগলে তোলা; জেনারেটরে কাছে E চাপলে চালু; উদ্দেশ্য শেষ হলে বার্তা ও দরজা খোলা
+    private void updateStageItems(double dt, Input input) {
+        promptItem = null;
+        if (stage == null || goals == null) {
+            return;
+        }
+        double best = StageItem.ACTIVATE_RANGE;
+        for (StageItem item : stageItems) {
+            item.update(dt);
+            if (item.isDone()) {
+                continue;
+            }
+            if (item.getKind() == StageItem.Kind.GENERATOR) {
+                double d = Math.abs(item.getCenterX() - player.getCenterX());
+                if (item.inReach(player) && d < best) {
+                    best = d;
+                    promptItem = item;
+                }
+            } else if (item.touches(player)) {
+                item.setDone();
+                if (item.getKind() == StageItem.Kind.KEY) {
+                    goals.add(StageGoals.Type.KEY, 1);
+                    sound.play("key", 0.8);
+                    showToast("You found the key!");
+                } else {
+                    goals.add(StageGoals.Type.COLLECT, 1);
+                    sound.play("pickup_ammo", 0.8);
+                    player.heal(8);
+                    int pistol = player.addAmmo(AmmoType.PISTOL, 8);
+                    missions.onAmmoCollected(pistol);
+                    showToast("Supplies collected  (+8 health, +8 ammo)");
+                }
+            }
+        }
+        if (promptItem != null && input.consumeInteract()) {
+            promptItem.setDone();
+            goals.add(StageGoals.Type.GENERATOR, 1);
+            sound.play("generator_on", 0.9);
+            addShake(0.25);
+            showToast("Generator online!");
+            promptItem = null;
+        }
+
+        goals.updateTime(time);
+        int done;
+        while ((done = goals.pollCompleted()) >= 0) {
+            sound.play("mission", 0.8);
+            showToast("Objective complete: " + goals.goals().get(done).label());
+            if (goals.allDone() && !level.isExitOpen()) {
+                level.setExitOpen(true);
+                sound.play("door_open", 0.9);
+                showToast("The EXIT is open! Reach the door.");
+            }
+        }
+        // দরজা বন্ধ থাকতে ছুঁলে কারণ বলা
+        exitLockToast = exitLockToast - dt;
+        if (!goals.allDone() && player.getCenterX() >= level.getExitX() - 20 && exitLockToast <= 0) {
+            exitLockToast = 3;
+            showToast("Exit locked - " + goals.firstRemaining());
+        }
+    }
+
+    // ম্যাপ জুড়ে উদ্দেশ্যের জিনিস বসানো (প্রতিবার একই জায়গা: seed স্টেজ নম্বরে)
+    private void planStageItems(Campaign.Stage s) {
+        stageItems.clear();
+        Random plan = new Random(700L + s.number());
+        double width = level.getWidth();
+        for (StageGoals.Goal goal : s.goals()) {
+            switch (goal.type()) {
+                case COLLECT -> {                                   // প্রয়োজনের চেয়ে একটি বেশি ক্যাশ
+                    int n = goal.target() + 1;
+                    double seg = (width - 1800) / n;
+                    for (int i = 0; i < n; i++) {
+                        double lo = 900 + i * seg;
+                        double[] p = level.randomSurfacePointIn(plan, 48, i % 2 == 1, lo, lo + seg);
+                        stageItems.add(new StageItem(StageItem.Kind.CACHE, p[0] + 24, p[1]));
+                    }
+                }
+                case KEY -> {                                       // লুকানো: উঁচু প্ল্যাটফর্মে, ম্যাপের শেষ দিকে
+                    double[] p = level.randomSurfacePointIn(plan, 48, true, width * 0.5, width * 0.78);
+                    stageItems.add(new StageItem(StageItem.Kind.KEY, p[0] + 24, p[1]));
+                }
+                case GENERATOR -> {                                 // সমান দূরত্বে, মাটিতে
+                    int n = goal.target();
+                    for (int i = 1; i <= n; i++) {
+                        double cx = 900 + i * (width - 1800) / (n + 1);
+                        double[] p = level.randomSurfacePointIn(plan, 72, false, cx - 160, cx + 160);
+                        stageItems.add(new StageItem(StageItem.Kind.GENERATOR, p[0] + 36, Level.GROUND_Y));
+                    }
+                }
+                default -> { }
+            }
+        }
+    }
+
+    // আপগ্রেড: Upgrade Kit থাকলে U চেপে বর্তমান অস্ত্র আরও ভালো (সর্বোচ্চ ৩ স্তর)
+    private void tryUpgrade(Input input) {
+        if (!input.consumeUpgrade()) {
+            return;
+        }
+        WeaponState w = player.getWeapon();
+        if (upgradeKits <= 0) {
+            showToast("No Upgrade Kit. Find one in a supply box.");
+        } else if (!w.canUpgrade()) {
+            showToast(w.getType().label + " is fully upgraded.");
+        } else {
+            upgradeKits--;
+            w.upgrade();
+            sound.play("upgrade", 0.8);
+            String[] what = {"", "Bigger magazine, faster reload", "Faster fire rate", "More damage"};
+            showToast(w.getType().label + " upgraded to level " + w.getLevel() + ": " + what[w.getLevel()]);
+        }
+    }
+
+
+    /** স্টেজের দরজার x (Endless এ -১) — HUD এর তীরের জন্য */
+    public double getExitX() {
+        return level.getExitX();
+    }
+
+    // প্লেয়ার কাছে এলে ওত-পাতা দল পর্দার বাইরে ডানদিক থেকে বেরোয়
+    private void updateAmbushes() {
+        for (double[] a : ambushes) {
+            if (a[3] == 0 && player.getCenterX() >= a[0] - 700) {
+                a[3] = 1;
+                Zombie.Type type = Zombie.Type.values()[(int) a[1]];
+                for (int i = 0; i < (int) a[2]; i++) {
+                    double zx = Math.min(level.getWidth() - 100, Math.max(a[0], camera.getX() + Config.WIDTH + 80) + i * 70);
+                    zombies.add(new Zombie(type, zx, Level.GROUND_Y, 1.0, 1.0));
+                }
+            }
+        }
+    }
+
+    // স্টেজের রসদ: ম্যাপকে সমান ভাগ করে প্রতি ভাগে একটি ammo বাক্স, একটি-পর-একটি ভাগে লুকানো সাপ্লাই (উঁচুতে)
+    private void planStageLoot(Campaign.Stage s) {
+        boxes.clear();
+        int segments = Math.max(3, Math.min(6, s.startBoxes()));       // স্টেজের startBoxes = ammo বাক্সের সংখ্যা
+        double seg = (level.getWidth() - 900) / segments;          // শেষের ~৪০০px (দরজার কাছে) ফাঁকা
+        Random plan = new Random(900L + s.number());
+        for (int i = 0; i < segments; i++) {
+            double lo = 500 + i * seg;
+            double[] ammo = level.randomSurfacePointIn(plan, LootBox.WIDTH, false, lo, lo + seg);
+            boxes.add(new LootBox(LootBox.Kind.AMMO_CRATE, ammo[0], ammo[1]));
+            if (i % 2 == 1 && boxes.size() < Config.MAX_BOXES) {
+                double[] hidden = level.randomSurfacePointIn(plan, LootBox.WIDTH, true, lo, lo + seg);
+                boxes.add(new LootBox(LootBox.Kind.SUPPLY_BOX, hidden[0], hidden[1]));
+            }
+        }
+    }
+
+    /** স্টেজ অনুযায়ী পরিবেশের কণা: শুধু হিসাব + ছোট চৌকো (নতুন অবজেক্ট বা ছবি ছাড়া), প্রতি স্টেজে ২৪–৩০টি */
+    private void drawStageParticles(GraphicsContext gc, StageTheme.Layout layout, double camX) {
+        double w = Config.WIDTH;
+        double h = Config.HEIGHT;
+        for (int i = 0; i < 28; i++) {
+            double seed = i * 37.7;
+            double phase = (time * (0.5 + (i % 5) * 0.12) + seed) % 1000;
+            double px = ((seed * 13.1 - camX * (0.3 + (i % 3) * 0.15) + Math.sin(phase * 0.9) * 22) % w + w) % w;
+            switch (layout) {
+                case FOREST -> {
+                    if (i < 16) {                                          // জোনাকি: নরম জ্বলে-নেভে
+                        double py = h * 0.35 + (i * 41.0 % (h * 0.5)) + Math.sin(phase * 1.3) * 14;
+                        double a = 0.5 + 0.5 * Math.sin(time * 2.2 + i * 1.7);
+                        gc.setFill(Color.rgb(190, 255, 110, 0.12 * a));
+                        gc.fillRect(Math.round(px) - 2, Math.round(py) - 2, 5, 5);
+                        gc.setFill(Color.rgb(230, 255, 150, 0.35 + 0.6 * a));
+                        gc.fillRect(Math.round(px), Math.round(py), 2, 2);
+                    } else {                                               // ঝরা পাতা
+                        double py = (time * (22 + i % 4 * 6) + seed * 7) % (h * 0.85);
+                        gc.setFill(Color.rgb(120, 90, 40, 0.7));
+                        gc.fillRect(Math.round(px + Math.sin(py * 0.05) * 12), Math.round(py), 3, 2);
+                    }
+                }
+                case HOSPITAL -> {                                         // ভাসমান ফ্যাকাশে ধুলোকণা
+                    double py = (seed * 5 % (h * 0.75)) + Math.sin(phase) * 10 + 30;
+                    gc.setFill(Color.rgb(210, 235, 225, 0.22 + 0.12 * Math.sin(time + i)));
+                    gc.fillRect(Math.round(px), Math.round(py), i % 4 == 0 ? 3 : 2, i % 4 == 0 ? 3 : 2);
+                }
+                case TUNNEL -> {
+                    if (i < 8) {                                           // ছাদ থেকে জলের ফোঁটা
+                        double cycle = (time * 0.9 + i * 0.37) % 1.0;
+                        double py = 30 + cycle * cycle * (Level.GROUND_Y - 30);
+                        gc.setFill(Color.rgb(150, 190, 220, 0.6));
+                        gc.fillRect(Math.round((i * 211.0 - camX * 0.5 + w * 4) % w), Math.round(py), 1, 3);
+                    } else {                                               // সুড়ঙ্গের ঠান্ডা ধুলো
+                        double py = (seed * 3 % (h * 0.7)) + 40 + Math.sin(phase) * 8;
+                        gc.setFill(Color.rgb(160, 150, 190, 0.18));
+                        gc.fillRect(Math.round(px), Math.round(py), 2, 2);
+                    }
+                }
+                case FACTORY -> {                                          // উপরে ওঠা ফুলকি ও ছাই
+                    double up = (time * (30 + i % 4 * 14) + seed * 3) % (h * 0.8);
+                    double py = Level.GROUND_Y - up;
+                    double fade = 1 - up / (h * 0.8);
+                    gc.setFill(i % 3 == 0 ? Color.rgb(255, 210, 90, 0.9 * fade) : Color.rgb(255, 120, 40, 0.75 * fade));
+                    gc.fillRect(Math.round(px + Math.sin(up * 0.06 + i) * 9), Math.round(py), 2, 2);
+                }
+                case ARENA -> {
+                    if (i < 18) {                                          // ঝরে পড়া ছাই
+                        double py = (time * (18 + i % 5 * 5) + seed * 9) % (h * 0.88);
+                        gc.setFill(Color.rgb(170, 165, 165, 0.45));
+                        gc.fillRect(Math.round(px + Math.sin(py * 0.04 + i) * 14), Math.round(py), i % 3 == 0 ? 3 : 2, 2);
+                    } else {                                               // আগুনের লাল ফুলকি উপরে
+                        double up = (time * (26 + i % 3 * 10) + seed * 5) % (h * 0.6);
+                        gc.setFill(Color.rgb(255, 90, 40, 0.8 * (1 - up / (h * 0.6))));
+                        gc.fillRect(Math.round(px), Math.round(Level.GROUND_Y - up), 2, 2);
+                    }
+                }
+                default -> { }
+            }
+        }
+    }
+
+    // আলো ও পরিবেশ: রঙের আস্তরণ, হাসপাতাল/কারখানায় বাতির ঝিলিক, ভূগর্ভে অন্ধকার ও টর্চের আলো
+    private void drawAtmosphere(GraphicsContext gc, double camX) {
+        // ভাসমান ধুলো-ছাই: ৩৬টি কণা, প্রতি ফ্রেমে শুধু অবস্থান হিসাব (নতুন অবজেক্ট নয়), ক্যামেরার সাথে ধীরে সরে
+        gc.setFill(Color.rgb(220, 200, 170, 0.28));
+        for (int i = 0; i < 36; i++) {
+            double sx = ((i * 97.0 + time * (6 + i % 5 * 2) - camX * (0.25 + (i % 4) * 0.1)) % Config.WIDTH + Config.WIDTH) % Config.WIDTH;
+            double sy = (i * 53.0 % Config.HEIGHT * 0.8 + 20 + Math.sin(time * 0.7 + i) * 9 + time * 3 * (1 + i % 3)) % (Config.HEIGHT * 0.9);
+            gc.fillRect(Math.round(sx), Math.round(sy), i % 3 == 0 ? 2 : 1, i % 3 == 0 ? 2 : 1);
+        }
+        StageTheme t = stage == null ? null : stage.theme();
+        if (t == null) {
+            return;
+        }
+        drawStageParticles(gc, t.layout(), camX);
+        double alpha = t.tint().getOpacity();
+        if (alpha > 0) {
+            double flick = 0;
+            if (t.flicker()) {                                        // বাতি মাঝে মাঝে ঝিলিক দেয়
+                double n = Math.sin(time * 37) * Math.sin(time * 11.3);
+                flick = n > 0.82 ? 0.28 : 0;
+            }
+            gc.setFill(Color.color(t.tint().getRed(), t.tint().getGreen(), t.tint().getBlue(), Math.min(1, alpha + flick)));
+            gc.fillRect(0, 0, Config.WIDTH, Config.HEIGHT);
+        }
+        if (t.darkness() > 0) {                                       // অন্ধকার, প্লেয়ারের চারপাশে টর্চের আলো
+            double px = player.getCenterX() - camX;
+            double py = player.getCenterY();
+            double radius = 230 + (muzzleFlash > 0 ? 90 : 0);          // গুলির আলোয় বেশি দেখা যায়
+            gc.setFill(new RadialGradient(0, 0, px, py, radius, false, CycleMethod.NO_CYCLE,
+                    new Stop(0, Color.color(0, 0, 0, 0)),
+                    new Stop(0.45, Color.color(0, 0, 0, t.darkness() * 0.25)),
+                    new Stop(1, Color.color(0, 0, 0, t.darkness()))));
+            gc.fillRect(0, 0, Config.WIDTH, Config.HEIGHT);
+            // টর্চের আলোর শঙ্কু: লক্ষ্যের দিকে হালকা উষ্ণ রেখা (ধীরে কাঁপে)
+            double beam = 0.07 + 0.015 * Math.sin(time * 9);
+            gc.save();
+            gc.translate(player.getMuzzleX() - camX, player.getMuzzleY());
+            gc.rotate(Math.toDegrees(player.getAimAngle()));
+            gc.setFill(Color.rgb(255, 235, 170, beam));
+            gc.fillPolygon(new double[]{0, 260, 260}, new double[]{0, -60, 60}, 3);
+            gc.setFill(Color.rgb(255, 245, 200, beam * 0.8));
+            gc.fillPolygon(new double[]{0, 180, 180}, new double[]{0, -28, 28}, 3);
+            gc.restore();
+        }
+    }
+
+    // =========================== কাম্পেইন ===========================
+    /** কাম্পেইন স্টেজে শুরুর ওয়েভ: stage.waveOffset অনুযায়ী (Endless এ ১) */
+    private int baseWave() {
+        return stage == null ? 1 : 1 + stage.waveOffset();
+    }
+
+    /** একটি কাম্পেইন স্টেজ শুরু। আগের খেলা (বাকি থাকলে) রেকর্ড হয়, তারপর স্টেজের সেটিং বসে। */
+    public void startStage(Campaign.Stage newStage, Settings.Difficulty newDifficulty, int best) {
+        reset(newDifficulty, best);
+        stage = newStage;
+        StageTheme theme = newStage.theme();
+        level = new Level(newStage.levelWidth(), theme);       // স্টেজের নিজস্ব ম্যাপ
+        background.setTheme(theme);                            // নিজস্ব পেছনের দৃশ্য, কুয়াশা, আলো
+        wave = baseWave();
+        goals = new StageGoals(newStage.goals());
+        planStageItems(newStage);                              // চাবি, ক্যাশ, জেনারেটর
+        planStageLoot(newStage);                               // রসদের জায়গা ম্যাপ জুড়ে
+        grantStageLoadout(newStage.number());                  // স্টেজ অনুযায়ী অস্ত্র
+        ambushes.clear();
+        for (StageTheme.Ambush a : theme.ambushes()) {         // জম্বির ওত-পাতা জায়গা
+            ambushes.add(new double[]{a.fraction() * (level.getWidth() - 700) + 400, a.type().ordinal(), a.count(), 0});
+        }
+        camera.snapTo(player, level.getWidth(), Config.WIDTH);
+        waveBanner = 2.5;
+    }
+
+    public Campaign.Stage getStage() {
+        return stage;
+    }
+
+    public boolean isStageComplete() {
+        return stageComplete;
+    }
+
+    /** স্টেজের লক্ষ্যের অগ্রগতি ০..১ (Endless এ ০) */
+    public double getStageProgress() {
+        if (stage == null || goals == null) {
+            return 0;
+        }
+        if (!goals.allDone()) {
+            return goals.fraction();                                 // উদ্দেশ্যগুলোর অগ্রগতি
+        }
+        return Math.max(0, Math.min(1, player.getCenterX() / level.getExitX()));   // তারপর দরজার দিকে
     }
 
     // ---------- লড়াই: অস্ত্র বদল, reload, গুলি, হাতাহাতি ----------
     private void updateCombat(double dt, Input input) {
+        tryUpgrade(input);
         int slot = input.consumeSlot();
         if (slot >= 0 && player.switchTo(slot)) {
             sound.play("click", 0.5);
@@ -325,7 +804,7 @@ public class Game {
             double angle = player.getAimAngle() + (random.nextDouble() - 0.5) * 2 * spread;
             double life = type.range * (0.85 + random.nextDouble() * 0.3);
             Bullet bullet = new Bullet(player.getMuzzleX(), player.getMuzzleY(), angle,
-                    type.bulletSpeed, type.damage, life);
+                    type.bulletSpeed, weapon.damage(), life);
             bullet.setPierce(traits.pierce);
             bullets.add(bullet);
         }
@@ -333,7 +812,7 @@ public class Game {
             player.addHeat(0.12);
         }
 
-        shotCooldown = type.cooldown;
+        shotCooldown = weapon.cooldown();
         muzzleFlash = 0.05 + 0.03 * traits.flash;
         muzzleSize = traits.flash * (0.85 + random.nextDouble() * 0.3);
         player.kick(traits.kick);                               // হাত ও শরীরের ধাক্কা
@@ -377,6 +856,12 @@ public class Game {
         if (dead) {
             kills++;
             missions.onKill(z.getType(), time);
+            if (goals != null) {
+                goals.onKill(z.getType());
+                if (z.isBoss()) {
+                    goals.add(StageGoals.Type.BOSS, 1);
+                }
+            }
             killScore = killScore + z.getPoints();
             sound.play("death", 0.7);
             if (z.isBoss()) {
@@ -387,6 +872,7 @@ public class Game {
             if (corpses.size() < 24) {
                 corpses.add(new Corpse(z, dir, z.isBoss() ? 1.1 : 0.7));   // পড়ে যাওয়ার অ্যানিমেশন
             }
+            spawnSmoke(z.getCenterX(), z.getY() + z.getHeight() - 10, z.isBoss() ? 7 : 2);   // মরলে ধুলো-ধোঁয়া
             zombies.remove(z);
         } else {
             sound.playVaried("hit", 0.5);
@@ -413,6 +899,7 @@ public class Game {
             }
 
             // বসের লাফিয়ে নামা: মাটিতে শকওয়েভ
+            handleBossEvents(z);
             if (z.takeShockwave()) {
                 bossStomp(z);
             }
@@ -444,13 +931,14 @@ public class Game {
     private void bossStomp(Zombie boss) {
         sound.play("boss_stomp", 1.0);
         addShake(0.75);
-        shockwaves.add(new double[]{boss.getCenterX(), 0});
+        double range = boss.isBoss() ? Config.BOSS_STOMP_RANGE : 150;       // ট্যাংকের থাবড়ার ঢেউ ছোট
+        shockwaves.add(new double[]{boss.getCenterX(), 0, range});
         for (int i = 0; i < 14; i++) {
             spawnBurst(boss.getCenterX() + (random.nextDouble() - 0.5) * 160, Level.GROUND_Y - 4, 1, 220, DUST);
         }
         double dist = Math.abs(player.getCenterX() - boss.getCenterX());
-        if (player.isOnGround() && dist < Config.BOSS_STOMP_RANGE) {
-            hurtPlayer((int) Math.round(boss.getDamage() * 0.6), boss.getCenterX());
+        if (player.isOnGround() && dist < range) {
+            hurtPlayer((int) Math.round(boss.getDamage() * (boss.isBoss() ? 0.6 : 0.5)), boss.getCenterX());
         }
     }
 
@@ -489,13 +977,14 @@ public class Game {
 
     private void updateSpawning(double dt) {
         spawnTimer = spawnTimer - dt;
-        int maxAlive = Math.min(28, 4 + 2 * wave);
+        int maxAlive = Math.min(stage == null ? 28 : stage.zombieCap(), 4 + 2 * wave);
         if (getBoss() != null) {
             maxAlive = Math.min(maxAlive, Config.BOSS_MINION_LIMIT);   // বস থাকলে ভিড় কম: বসই মূল লড়াই
         }
 
         if (spawnTimer <= 0) {
-            double interval = Math.max(0.6, 3.2 - 0.2 * (wave - 1)) * difficulty.spawnIntervalMultiplier;
+            double interval = Math.max(0.6, 3.2 - 0.2 * (wave - 1)) * difficulty.spawnIntervalMultiplier
+                    * (stage == null ? 1.0 : stage.spawnMult());
             spawnTimer = interval * (0.7 + random.nextDouble() * 0.6);
             if (zombies.size() < maxAlive) {
                 spawnZombie();
@@ -669,6 +1158,10 @@ public class Game {
             spawnPickup(Pickup.Kind.HEALTH, 20, z.getCenterX(), z.getCenterY());
         }
 
+        if (z.getType() == Zombie.Type.BRUTE && random.nextDouble() < 0.15 * difficulty.dropMultiplier) {
+            spawnPickup(Pickup.Kind.ARMOR, 1, z.getCenterX(), z.getCenterY());
+        }
+
         // বিরল: নতুন অস্ত্র (শুধু যেটা এখনো নেই এবং ওয়েভ উপযুক্ত)
         if (weaponChance > 0 && random.nextDouble() < weaponChance) {
             WeaponType w = randomFindableWeapon();
@@ -707,7 +1200,8 @@ public class Game {
     }
 
     private int crateAmount(AmmoType type) {
-        return type.crateMin + random.nextInt(type.crateMax - type.crateMin + 1);
+        int base = type.crateMin + random.nextInt(type.crateMax - type.crateMin + 1);
+        return Math.max(1, (int) Math.round(base * difficulty.dropMultiplier));       // কঠিনতা অনুযায়ী (Easy বেশি, Hard কম)
     }
 
     /**
@@ -748,6 +1242,8 @@ public class Game {
         double cx = boss.getCenterX();
         double cy = boss.getCenterY();
         spawnPickup(Pickup.Kind.HEALTH, 40, cx, cy);
+        spawnPickup(Pickup.Kind.UPGRADE_KIT, 1, cx, cy);
+        spawnPickup(Pickup.Kind.ARMOR, 1, cx, cy);
         spawnPickup(Pickup.Kind.AMMO_PISTOL, 14, cx, cy);
         spawnPickup(Pickup.Kind.AMMO_PISTOL, 12, cx, cy);
         for (int i = 0; i < player.getWeaponCount(); i++) {
@@ -789,7 +1285,10 @@ public class Game {
         if (kind == Pickup.Kind.HEALTH) {
             return "pickup_health";
         }
-        return kind.isWeapon() ? "pickup_weapon" : "pickup_ammo";
+        if (kind == Pickup.Kind.ADRENALINE) {
+            return "pickup_health";
+        }
+        return kind.isWeapon() || kind == Pickup.Kind.ARMOR || kind == Pickup.Kind.UPGRADE_KIT ? "pickup_weapon" : "pickup_ammo";
     }
 
     /** আইটেম তোলা: কাজে না লাগলে (যেমন স্বাস্থ্য বা ammo পূর্ণ) false, মাটিতেই থাকে */
@@ -802,6 +1301,25 @@ public class Game {
             }
             player.heal(p.getAmount());
             showToast("+" + p.getAmount() + " Health");
+            return true;
+        }
+
+        if (kind == Pickup.Kind.ARMOR) {
+            int added = player.addArmor(25);
+            if (added == 0) {
+                return false;                         // বর্ম পূর্ণ: মাটিতেই থাকে
+            }
+            showToast("+" + added + " Armor");
+            return true;
+        }
+        if (kind == Pickup.Kind.ADRENALINE) {
+            player.addAdrenaline(10);
+            showToast("Adrenaline! Run faster for 10 seconds");
+            return true;
+        }
+        if (kind == Pickup.Kind.UPGRADE_KIT) {
+            upgradeKits++;
+            showToast("Upgrade Kit!  Press U to upgrade your weapon");
             return true;
         }
 
@@ -852,6 +1370,9 @@ public class Game {
             }
         }
 
+        if (promptItem != null) {
+            promptBox = null;
+        }
         if (input.consumeInteract() && promptBox != null) {
             openBox(promptBox);
         }
@@ -880,9 +1401,18 @@ public class Game {
             if (random.nextInt(100) < 25) {
                 spawnPickup(Pickup.Kind.HEALTH, 25, cx, cy);
             }
+            if (random.nextInt(100) < 12) {
+                spawnPickup(Pickup.Kind.ARMOR, 1, cx, cy);
+            }
+            if (random.nextInt(100) < 10) {
+                spawnPickup(Pickup.Kind.ADRENALINE, 1, cx, cy);
+            }
         } else {
             // লুকানো সাপ্লাই বাক্স: স্বাস্থ্য + ammo + (সুযোগ থাকলে) নতুন অস্ত্র, নইলে বাড়তি ammo
             spawnPickup(Pickup.Kind.HEALTH, 35, cx, cy);
+            if (random.nextInt(100) < 35) {
+                spawnPickup(Pickup.Kind.UPGRADE_KIT, 1, cx, cy);          // আপগ্রেড কিট (বিরল)
+            }
             spawnPickup(Pickup.Kind.AMMO_PISTOL, 10, cx, cy);
             WeaponType found = random.nextDouble() < Config.SUPPLY_WEAPON_CHANCE ? randomFindableWeapon() : null;
             if (found != null) {
@@ -1082,7 +1612,7 @@ public class Game {
         }
         runRecorded = true;
         runResult = Profile.recordGame(new Profile.GameRecord(Profile.getName(), getScore(), (int) time, kills, wave,
-                System.currentTimeMillis(), difficulty.getLabel()));
+                System.currentTimeMillis(), stage == null ? difficulty.getLabel() : "Campaign-" + stage.number()));
     }
 
     /** এই খেলা শেষে কোন রেকর্ড ভাঙল (খুব ছোট খেলা বা চলমান খেলায় null) */
@@ -1103,6 +1633,9 @@ public class Game {
         // নতুন বার্তা লাইনে রাখা; একটি করে ৩ সেকেন্ড দেখানো
         MissionTracker.Notice n;
         while ((n = missions.pollNotice()) != null) {
+            if (stage != null && !n.achievement()) {
+                continue;                          // Endless মিশনের বার্তা কাম্পেইনে দেখানো হয় না
+            }
             noticeQueue.add(n);
         }
         if (noticeTimer > 0) {
@@ -1132,7 +1665,7 @@ public class Game {
     }
 
     public boolean isMissionPanelVisible() {
-        return showMissionPanel;
+        return showMissionPanel && stage == null;      // কাম্পেইনের লক্ষ্য HUD এর স্টেজ-প্লেটে
     }
 
     public void toggleMissionPanel() {
@@ -1195,6 +1728,21 @@ public class Game {
         toastTimer = 2.4;
     }
 
+    /** ধুলো-ধোঁয়ার পাফ: pool-এর কণা ব্যবহার, নতুন অবজেক্ট নয় */
+    private void spawnSmoke(double x, double y, int count) {
+        int spawned = 0;
+        for (Particle p : particles) {
+            if (spawned >= count) {
+                return;
+            }
+            if (!p.isActive()) {
+                p.spawnSmoke(x + (random.nextDouble() - 0.5) * 24, y, (random.nextDouble() - 0.5) * 40,
+                        -25 - random.nextDouble() * 35, 0.7 + random.nextDouble() * 0.5, 5 + random.nextInt(4), SMOKE);
+                spawned++;
+            }
+        }
+    }
+
     // pool থেকে অচল কণা খুঁজে চালু করা
     private void spawnBurst(double x, double y, int count, double speed, Color color) {
         int spawned = 0;
@@ -1246,6 +1794,9 @@ public class Game {
         for (Zombie z : zombies) {
             z.draw(gc);
         }
+        for (StageItem item : stageItems) {
+            item.draw(gc);
+        }
         player.draw(gc);
         for (Bullet b : bullets) {
             b.draw(gc);
@@ -1256,7 +1807,7 @@ public class Game {
         // শকওয়েভ: মাটি বরাবর দুই দিকে ছড়ানো বলয়
         for (double[] w : shockwaves) {
             double k = w[1] / 0.5;
-            double r = 30 + k * Config.BOSS_STOMP_RANGE;
+            double r = 30 + k * (w.length > 2 ? w[2] : Config.BOSS_STOMP_RANGE);
             gc.setStroke(Color.rgb(230, 200, 150, 0.8 * (1 - k)));
             gc.setLineWidth(6 * (1 - k) + 1);
             gc.strokeOval(w[0] - r, Level.GROUND_Y - 14, r * 2, 22);
@@ -1304,6 +1855,7 @@ public class Game {
         gc.restore();
 
         background.drawLighting(gc);
+        drawAtmosphere(gc, camX);
         gc.restore();   // কাঁপুনির রূপান্তর শেষ (HUD ও লাল ঝলক স্থির থাকে)
 
         if (hurtFlash > 0) {

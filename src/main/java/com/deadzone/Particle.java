@@ -18,6 +18,15 @@ public class Particle {
     private double maxLife;
     private double size;
     private Color color;
+    private double gravity = 900;
+    private double grow = 0;        // ধোঁয়ার মতো কণা সময়ের সাথে বড় হয়
+
+    /** ধোঁয়া: উপরে ওঠে, বড় হয়, ধীরে মিলিয়ে যায় (একই pool, নতুন অবজেক্ট নয়) */
+    public void spawnSmoke(double x, double y, double vx, double vy, double life, double size, Color color) {
+        spawn(x, y, vx, vy, life, size, color);
+        this.gravity = -35;
+        this.grow = size * 1.4;
+    }
 
     public boolean isActive() {
         return active;
@@ -36,6 +45,8 @@ public class Particle {
         this.maxLife = life;
         this.size = size;
         this.color = color;
+        this.gravity = 900;
+        this.grow = 0;
         this.active = true;
     }
 
@@ -43,7 +54,8 @@ public class Particle {
         if (!active) {
             return;
         }
-        vy = vy + 900 * dt;       // মাধ্যাকর্ষণে নিচে পড়ে
+        vy = vy + gravity * dt;   // মাধ্যাকর্ষণে নিচে পড়ে (ধোঁয়ায় সামান্য উপরে)
+        size = size + grow * dt;
         x = x + vx * dt;
         y = y + vy * dt;
         life = life - dt;
@@ -56,7 +68,7 @@ public class Particle {
         if (!active) {
             return;
         }
-        gc.setGlobalAlpha(Math.max(0, life / maxLife));
+        gc.setGlobalAlpha(Math.max(0, life / maxLife) * (grow > 0 ? 0.45 : 1));
         gc.setFill(color);
         gc.fillRect(Math.round(x - size / 2), Math.round(y - size / 2), size, size); // চৌকো কণা: পিক্সেল-আর্টের সাথে মানায়
         gc.setGlobalAlpha(1.0);
