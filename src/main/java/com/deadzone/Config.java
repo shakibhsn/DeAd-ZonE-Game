@@ -62,7 +62,8 @@ public final class Config {
     public static final double EMERGENCY_SECONDS = 22;
 
     // ---------- বেঁচে থাকা ও স্কোর ----------
-    public static final double WAVE_SECONDS = 40;     // প্রতি ৪০ সেকেন্ডে নতুন ওয়েভ
+    public static final double WAVE_SECONDS = 40;     // ওয়েভের সক্রিয় সময়
+    public static final double WAVE_GAP_SECONDS = 5;  // পরের ওয়েভের আগে বিরতি
     public static final int SCORE_PER_SECOND = 2;
     public static final int LEADERBOARD_SIZE = 10;
 }

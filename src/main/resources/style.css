@@ -252,3 +252,19 @@
 .stage-card:hover { -fx-background-color: #f1c40f, linear-gradient(to bottom, #8a2323, #5a1414); }
 .stage-card:disabled { -fx-opacity: 0.45; }
 .stage-done { -fx-background-color: #3d8a4a, linear-gradient(to bottom, #1d3a22, #112015); }
+
+/* ---------- চরিত্র নির্বাচন ---------- */
+.char-card {
+    -fx-background-color: #5e1717, linear-gradient(to bottom, #2a1214, #170a0c);
+    -fx-background-insets: 0, 3;
+    -fx-background-radius: 0;
+    -fx-pref-width: 140px;
+    -fx-pref-height: 142px;
+    -fx-cursor: hand;
+}
+.char-card:hover { -fx-background-color: #f1c40f, linear-gradient(to bottom, #8a2323, #5a1414); }
+.char-preview { -fx-background-color: #f1c40f, linear-gradient(to bottom, #6e1c1c, #3a1012); }
+.char-active { -fx-background-color: #3d8a4a, linear-gradient(to bottom, #1d3a22, #112015); }
+.char-active.char-preview { -fx-background-color: #f1c40f, linear-gradient(to bottom, #1d3a22, #112015); }
+.char-name { -fx-font-size: 15px; -fx-font-weight: bold; -fx-text-fill: #f0e8e0; }
+.char-role { -fx-font-size: 12px; -fx-text-fill: #d8d0c8; }

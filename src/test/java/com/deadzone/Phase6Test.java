@@ -321,7 +321,7 @@ public class Phase6Test {
         // boss
         zombies(g3).clear();
         rec.played.clear();
-        set(g3, "time", 4 * Config.WAVE_SECONDS - 0.01); set(g3, "wave", 4);
+        set(g3, "time", 4 * (Config.WAVE_SECONDS + Config.WAVE_GAP_SECONDS) - 0.01); set(g3, "wave", 4);
         g3.update(DT, in);
         check("boss arrival plays roar", rec.has("boss_roar"));
         java.lang.reflect.Method stomp = Game.class.getDeclaredMethod("bossStomp", Zombie.class);

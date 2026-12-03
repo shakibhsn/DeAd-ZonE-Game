@@ -54,6 +54,11 @@ public class Player extends Entity {
     private double adrenaline = 0;         // বাকি সেকেন্ড; চলাকালীন দৌড় ২৫% দ্রুত
     public static final int MAX_ARMOR = 50;
     private double damageTimer = 0;
+    // চরিত্রের বোনাস (Soldier = কোনো বোনাস নেই); সব সংখ্যা CharacterType এর টেবিলে
+    private CharacterStats stats = CharacterStats.IDENTITY;
+    private CharacterProfile.Loadout look = CharacterProfile.Loadout.defaults();   // কসমেটিক (শুধু চেহারা, গেমপ্লেতে প্রভাব নেই)
+    private double sinceDamage = 0;        // শেষ আঘাতের পর কত সেকেন্ড (পুনরুদ্ধারের জন্য)
+    private double regenFraction = 0;      // জমে থাকা ভগ্নাংশ স্বাস্থ্য
 
     // অস্ত্র: [0] পিস্তল (শুরু থেকেই), [1] শটগান (খুঁজে পেতে হবে)
     // স্লট = WeaponType এর ক্রম; নতুন অস্ত্র WeaponType এ যোগ করলে এখানে নিজে থেকে জায়গা হয়ে যায়
@@ -69,6 +74,9 @@ public class Player extends Entity {
 
     public Player(double startX, double startY) {
         super(startX, startY, WIDTH, HEIGHT);
+        CharacterProfile.Loadout saved = CharacterProfile.load();
+        stats = CharacterType.fromId(saved.character()).stats();
+        look = saved;
         resetWeapons();
     }
 
@@ -79,6 +87,11 @@ public class Player extends Entity {
         vy = 0;
         health = Config.PLAYER_MAX_HEALTH;
         damageTimer = 0;
+        sinceDamage = 0;
+        regenFraction = 0;
+        CharacterProfile.Loadout saved = CharacterProfile.load();
+        stats = CharacterType.fromId(saved.character()).stats();
+        look = saved;
         reloading = false;
         current = 0;
         facingRight = true;
@@ -109,7 +122,7 @@ public class Player extends Entity {
     // =========================== ammo ও অস্ত্র পাওয়া ===========================
     /** ammo রিজার্ভে যোগ (সীমা পর্যন্ত); আসলে কত যোগ হলো ফেরত দেয় */
     public int addAmmo(AmmoType type, int amount) {
-        return ammo.add(type, amount);
+        return ammo.add(type, scaledAmmo(amount));
     }
 
     public int getAmmo(AmmoType type) {
@@ -143,6 +156,7 @@ public class Player extends Entity {
 
     // =========================== update ===========================
     public void update(double dt, Input input, Level level) {
+        regenerate(dt);
         double direction = 0;
         if (input.left()) {
             direction = direction - 1;
@@ -151,7 +165,7 @@ public class Player extends Entity {
             direction = direction + 1;
         }
 
-        double target = direction * (input.run() ? RUN_SPEED : WALK_SPEED) * (adrenaline > 0 ? 1.25 : 1.0);
+        double target = direction * (input.run() ? RUN_SPEED : WALK_SPEED) * (adrenaline > 0 ? 1.25 : 1.0) * stats.speedMult();
         double accel = onGround ? GROUND_ACCEL : AIR_ACCEL;
         if (direction == 0 && onGround) {
             accel = GROUND_FRICTION;              // কী ছাড়লে পিছলে না গিয়ে দ্রুত থামে
@@ -340,14 +354,61 @@ public class Player extends Entity {
     }
 
     public double getReloadProgress() {
-        double total = getWeapon().reloadTime();
+        double total = reloadDuration();
         return reloading ? 1 - Math.max(0, reloadTimer) / total : 0;
+    }
+
+    /** এই চরিত্রের জন্য reload এর মোট সময় (অস্ত্র × চরিত্রের গুণক) */
+    private double reloadDuration() {
+        return getWeapon().reloadTime() * stats.reloadTimeMult();
+    }
+
+    /** একটি স্বাস্থ্য-আইটেমের নামমাত্র পরিমাণ এই চরিত্রের জন্য আসলে কত (heal() ও বার্তা একই সংখ্যা ব্যবহার করে) */
+    public int scaledHeal(int amount) {
+        return CharacterStats.scale(amount, stats.healMult());
+    }
+
+    /** একটি ammo আইটেমের নামমাত্র পরিমাণ এই চরিত্রের জন্য আসলে কত (addAmmo() ও বার্তা একই সংখ্যা ব্যবহার করে) */
+    public int scaledAmmo(int amount) {
+        return CharacterStats.scale(amount, stats.ammoPickupMult());
+    }
+
+    public CharacterStats getStats() {
+        return stats;
+    }
+
+    /** বোনাস বদলানো (null = কোনো বোনাস নেই)। চরিত্র বদলানো Phase 3 এর কাজ; এখন শুধু সেভ থেকে ও টেস্টে। */
+    public CharacterProfile.Loadout getLook() {
+        return look;
+    }
+
+    public void setLook(CharacterProfile.Loadout newLook) {
+        look = newLook == null ? CharacterProfile.Loadout.defaults() : newLook;
+    }
+
+    public void setStats(CharacterStats newStats) {
+        stats = newStats == null ? CharacterStats.IDENTITY : newStats;
+    }
+
+    /** আঘাত না পেয়ে নির্দিষ্ট সময় গেলে ধীরে স্বাস্থ্য ফেরে (শুধু regen থাকা চরিত্রে), সীমা পর্যন্ত; মৃত বা সীমার উপরে হলে কিছু না */
+    private void regenerate(double dt) {
+        sinceDamage = sinceDamage + dt;
+        if (!stats.hasRegen() || health <= 0 || health >= stats.regenCapHp() || sinceDamage < stats.regenDelaySeconds()) {
+            regenFraction = 0;
+            return;
+        }
+        regenFraction = regenFraction + stats.regenPerSecond() * dt;
+        int whole = (int) regenFraction;
+        if (whole > 0) {
+            regenFraction = regenFraction - whole;
+            health = Math.min(stats.regenCapHp(), health + whole);
+        }
     }
 
     public boolean startReload() {
         if (!reloading && getWeapon().canReload()) {
             reloading = true;
-            reloadTimer = getWeapon().reloadTime();
+            reloadTimer = reloadDuration();
             return true;
         }
         return false;
@@ -395,20 +456,21 @@ public class Player extends Entity {
         armor = armor - absorbed;
         health = Math.max(0, health - (amount - absorbed));
         damageTimer = Config.PLAYER_DAMAGE_COOLDOWN;
+        sinceDamage = 0;
         hurtTimer = HURT_TIME;
         squash = 0.2;
         return true;
     }
 
     public void knockback(double dirX) {
-        vx = dirX * 320;
+        vx = dirX * 320 * stats.knockbackMult();
         vy = -280;
         onGround = false;
         hurtDir = dirX >= 0 ? 1 : -1;
     }
 
     public void heal(int amount) {
-        health = Math.min(Config.PLAYER_MAX_HEALTH, health + amount);
+        health = Math.min(Config.PLAYER_MAX_HEALTH, health + scaledHeal(amount));
     }
 
     public int getArmor() {
@@ -468,7 +530,7 @@ public class Player extends Entity {
         double footX = x + WIDTH / 2 + push + shiver + lunge;
         double footY = y + HEIGHT + 3 + bob;
 
-        Image sheet = Assets.image("player.png");
+        Image sheet = Cosmetics.sheet(look);
         gc.save();
         gc.translate(footX, footY);                              // পায়ের গোড়া = ঘোরার কেন্দ্র
         double meleeLean = meleeTimer > 0 ? (facingRight ? 1 : -1) * 9 * Math.sin(Math.PI * (1 - meleeTimer / MELEE_ANIM)) : 0;
@@ -519,7 +581,7 @@ public class Player extends Entity {
     // হাত + অস্ত্র কাঁধ থেকে মাউসের দিকে ঘোরানো। প্রতিটি অস্ত্রের নিজস্ব গুলির ভঙ্গি, মসৃণ reload ও melee swing।
     private void drawWeaponArm(GraphicsContext gc) {
         WeaponType type = getWeapon().getType();
-        Image arm = Assets.image(type.armSprite);
+        Image arm = Cosmetics.arm(type.armSprite, look);
         double side = facingRight ? 1 : -1;
 
         double angle = aimAngle;

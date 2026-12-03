@@ -265,8 +265,13 @@ public final class Hud {
         } else {
             line1 = "WAVE " + game.getWave() + (boss ? "  BOSS" : "");
             line2 = formatTime(game.getTime()) + "   ZOMBIES " + game.getZombieCount();
-            progress = (game.getTime() % Config.WAVE_SECONDS) / Config.WAVE_SECONDS;
+            progress = Math.min(1, (game.getTime() % (Config.WAVE_SECONDS + Config.WAVE_GAP_SECONDS))
+                    / Config.WAVE_SECONDS);
             barColor = boss ? CRIT : WARN;
+        }
+        double waveCountdown = game.getWaveCountdown();
+        if (waveCountdown > 0) {
+            line2 += "   NEXT WAVE IN " + (int) Math.ceil(waveCountdown);
         }
         text(gc, line1, cx, 12, bold(s != null ? 12 : 15), s != null ? GOLD : (boss ? CRIT : Color.WHITE), TextAlignment.CENTER);
         text(gc, line2, cx, 26, normal(10), INFO, TextAlignment.CENTER);
@@ -488,6 +493,13 @@ public final class Hud {
     // ---------- মাঝের বার্তা: ওয়েভ ব্যানার, তোলার খবর, E চিহ্ন ----------
     private static void drawMessages(GraphicsContext gc, Game game) {
         gc.setTextAlign(TextAlignment.CENTER);
+
+        double countdown = game.getWaveCountdown();
+        if (countdown > 0) {
+            gc.setFill(Color.rgb(255, 215, 90, 0.95));
+            gc.setFont(impact(38));
+            gc.fillText("WAVE " + (game.getWave() + 1) + " IN " + (int) Math.ceil(countdown), W / 2.0, 205);
+        }
 
         double banner = game.getWaveBanner();
         if (banner > 0) {

@@ -11,6 +11,7 @@ import javafx.animation.TranslateTransition;
 import javafx.beans.property.DoubleProperty;
 import javafx.beans.property.SimpleDoubleProperty;
 import javafx.geometry.Insets;
+import javafx.geometry.Rectangle2D;
 import javafx.geometry.Pos;
 import javafx.scene.Cursor;
 import javafx.scene.Node;
@@ -20,6 +21,7 @@ import javafx.scene.control.Label;
 import javafx.scene.control.Slider;
 import javafx.scene.control.TextField;
 import javafx.scene.effect.DropShadow;
+import javafx.scene.image.ImageView;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
@@ -140,11 +142,13 @@ public class Ui {
         buildCampaign();
         buildStageComplete();
         buildVictory();
+        buildCharacter();
+        buildCustomize();
     }
 
     public List<Node> panes() {
         return List.of(menuPane, instructionsPane, settingsPane, leaderboardPane, achievementsPane, pausePane, gameOverPane,
-                profilePane, historyPane, campaignPane, stageCompletePane, victoryPane);
+                profilePane, historyPane, campaignPane, stageCompletePane, victoryPane, characterPane, customizePane);
     }
 
     public void setScene(Scene scene) {
@@ -578,8 +582,12 @@ public class Ui {
 
         HBox buttons = new HBox(10,
                 small(button("GAME HISTORY", () -> openHistory())),
+                small(button("CHARACTER", this::openCharacter)),
                 small(backButton(this::showMenu)));
         buttons.setAlignment(Pos.CENTER);
+        for (Node b : buttons.getChildren()) {
+            ((Button) b).setPrefWidth(176);          // তিনটি বোতাম কার্ডে সুন্দরভাবে ধরে
+        }
 
         profileCampaign = label("", "highscore-label");
         profilePane = pane(10, label("PLAYER PROFILE", "section-title"), nameRow, profileSaved, grid, profileCampaign, buttons);
@@ -604,6 +612,195 @@ public class Ui {
         profileCampaign.setText("CAMPAIGN  " + Campaign.completedCount() + " / " + Campaign.stageCount() + " stages    "
                 + Campaign.totalStars() + " / " + (Campaign.stageCount() * 3) + " \u2605");
         show(profilePane);
+    }
+
+    // =========================== চরিত্র নির্বাচন ===========================
+    private VBox characterPane;
+    private final List<Button> characterCards = new ArrayList<>();
+    private final List<ImageView> charPortraits = new ArrayList<>();
+    private Label charName;
+    private Label charDesc;
+    private VBox charAbilities;
+    private Label charStatus;
+    private Button charConfirm;
+    private CharacterType previewChar = CharacterType.SOLDIER;
+
+    private void buildCharacter() {
+        HBox row = new HBox(12);
+        row.setAlignment(Pos.CENTER);
+        for (CharacterType t : CharacterType.values()) {
+            // এখনকার একমাত্র পিক্সেল স্প্রাইট (player.png এর প্রথম 16x24 ফ্রেম, ৩ গুণ, ঝাপসা নয়); কসমেটিক পরের ধাপে
+            ImageView portrait = new ImageView(Assets.image("player.png"));
+            portrait.setViewport(new Rectangle2D(0, 0, 16, 24));
+            portrait.setFitWidth(16 * Level.SCALE);
+            portrait.setFitHeight(24 * Level.SCALE);
+            portrait.setSmooth(false);
+            charPortraits.add(portrait);
+            VBox face = new VBox(4, portrait, label(t.label().toUpperCase(), "char-name"), label(t.role(), "char-role"));
+            face.setAlignment(Pos.CENTER);
+            Button card = new Button();
+            styleButton(card, () -> previewCharacter(t));
+            card.getStyleClass().remove("menu-button");
+            card.getStyleClass().add("char-card");
+            card.setGraphic(face);
+            characterCards.add(card);
+            row.getChildren().add(card);
+        }
+        charName = label("", "section-title");
+        charDesc = label("", "hint-label");
+        charDesc.setWrapText(true);
+        charDesc.setMaxWidth(560);
+        charAbilities = new VBox(2);
+        charAbilities.setAlignment(Pos.CENTER);
+        charStatus = label("", "highscore-label");
+        charConfirm = button("SELECT", this::confirmCharacter);
+        HBox buttons = new HBox(10, small(charConfirm), small(button("CUSTOMIZE", this::openCustomize)), small(backButton(this::openProfile)));
+        buttons.setAlignment(Pos.CENTER);
+        characterPane = pane(8, label("CHARACTER", "section-title"), row, charName, charDesc, charAbilities, charStatus, buttons);
+    }
+
+    private void openCharacter() {
+        previewChar = CharacterType.selected();
+        charStatus.setText("");
+        refreshCharacter();
+        show(characterPane);
+    }
+
+    /** কার্ডে ক্লিক = শুধু দেখা (সেভ হয় না); SELECT চাপলে সেভ */
+    private void previewCharacter(CharacterType t) {
+        previewChar = t;
+        charStatus.setText("");
+        refreshCharacter();
+    }
+
+    private void confirmCharacter() {
+        if (CharacterProfile.selectCharacter(previewChar.name())) {
+            charStatus.setText(previewChar.label().toUpperCase() + " will be used in your next game");
+        } else {
+            charStatus.setText("Could not save the choice - keeping " + CharacterType.selected().label());
+            previewChar = CharacterType.selected();
+        }
+        refreshCharacter();
+    }
+
+    private void refreshCharacter() {
+        for (ImageView pv : charPortraits) {
+            pv.setImage(Cosmetics.sheet(CharacterProfile.load()));      // ক্লিক করা সাজ সব কার্ডেই দেখা যায়
+        }
+        CharacterType active = CharacterType.selected();
+        CharacterType[] all = CharacterType.values();
+        for (int i = 0; i < all.length; i++) {
+            Button card = characterCards.get(i);
+            card.getStyleClass().removeAll("char-active", "char-preview");
+            if (all[i] == active) {
+                card.getStyleClass().add("char-active");
+            }
+            if (all[i] == previewChar) {
+                card.getStyleClass().add("char-preview");
+            }
+        }
+        charName.setText(previewChar.label().toUpperCase() + (previewChar == active ? "  (SELECTED)" : ""));
+        charDesc.setText(previewChar.description());
+        charAbilities.getChildren().clear();
+        for (String line : previewChar.abilityLines()) {
+            charAbilities.getChildren().add(label(line, "help-text"));
+        }
+        charConfirm.setText(previewChar == active ? "SELECTED" : "SELECT");
+        charConfirm.setDisable(previewChar == active);
+    }
+
+    // =========================== কাস্টমাইজ (Phase 4) ===========================
+    private VBox customizePane;
+    private ImageView customPreview;
+    private Label customStatus;
+    private final Button[] customButtons = new Button[8];
+    private CharacterProfile.Loadout draft = CharacterProfile.Loadout.defaults();
+
+    private static String nextOf(List<String> list, String current) {
+        int i = list.indexOf(current);
+        return list.get((i + 1) % list.size());
+    }
+
+    private static int nextColor(int current) {
+        return current + 1 >= CharacterProfile.COLOR_COUNT ? -1 : current + 1;
+    }
+
+    private static String colorName(int idx) {
+        return idx < 0 ? "DEFAULT" : Cosmetics.COLOR_NAMES[idx].toUpperCase();
+    }
+
+    private void buildCustomize() {
+        customPreview = new ImageView(Assets.image("player.png"));
+        customPreview.setViewport(new Rectangle2D(0, 0, 16, 24));
+        customPreview.setFitWidth(16 * 5);
+        customPreview.setFitHeight(24 * 5);
+        customPreview.setSmooth(false);
+        String[] names = {"OUTFIT", "HEAD", "FACE", "BACKPACK", "GLOVES", "JACKET", "PANTS", "ACCENT"};
+        Runnable[] actions = {
+                () -> draft = new CharacterProfile.Loadout(draft.character(), nextOf(CharacterProfile.OUTFITS, draft.outfit()), draft.head(), draft.face(), draft.backpack(), draft.gloves(), draft.jacket(), draft.pants(), draft.accent()),
+                () -> draft = new CharacterProfile.Loadout(draft.character(), draft.outfit(), nextOf(CharacterProfile.HEADWEAR, draft.head()), draft.face(), draft.backpack(), draft.gloves(), draft.jacket(), draft.pants(), draft.accent()),
+                () -> draft = new CharacterProfile.Loadout(draft.character(), draft.outfit(), draft.head(), nextOf(CharacterProfile.FACE, draft.face()), draft.backpack(), draft.gloves(), draft.jacket(), draft.pants(), draft.accent()),
+                () -> draft = new CharacterProfile.Loadout(draft.character(), draft.outfit(), draft.head(), draft.face(), !draft.backpack(), draft.gloves(), draft.jacket(), draft.pants(), draft.accent()),
+                () -> draft = new CharacterProfile.Loadout(draft.character(), draft.outfit(), draft.head(), draft.face(), draft.backpack(), !draft.gloves(), draft.jacket(), draft.pants(), draft.accent()),
+                () -> draft = new CharacterProfile.Loadout(draft.character(), draft.outfit(), draft.head(), draft.face(), draft.backpack(), draft.gloves(), nextColor(draft.jacket()), draft.pants(), draft.accent()),
+                () -> draft = new CharacterProfile.Loadout(draft.character(), draft.outfit(), draft.head(), draft.face(), draft.backpack(), draft.gloves(), draft.jacket(), nextColor(draft.pants()), draft.accent()),
+                () -> draft = new CharacterProfile.Loadout(draft.character(), draft.outfit(), draft.head(), draft.face(), draft.backpack(), draft.gloves(), draft.jacket(), draft.pants(), nextColor(draft.accent()))};
+        GridPane grid = new GridPane();
+        grid.setHgap(10);
+        grid.setVgap(8);
+        grid.setAlignment(Pos.CENTER);
+        for (int i = 0; i < 8; i++) {
+            final int idx = i;
+            Button b = button(names[i], () -> {
+                actions[idx].run();
+                customStatus.setText("");
+                refreshCustomize();
+            });
+            b.setPrefWidth(250);
+            customButtons[i] = b;
+            grid.add(b, i % 2, i / 2);
+        }
+        customStatus = label("", "highscore-label");
+        HBox row = new HBox(24, customPreview, grid);
+        row.setAlignment(Pos.CENTER);
+        HBox buttons = new HBox(10,
+                small(button("APPLY", this::applyCustomize)),
+                small(button("RESET LOOK", () -> {
+                    draft = new CharacterProfile.Loadout(draft.character(), "default", "none", "none", false, false, -1, -1, -1);
+                    customStatus.setText("");
+                    refreshCustomize();
+                })),
+                small(backButton(this::openCharacter)));
+        buttons.setAlignment(Pos.CENTER);
+        customizePane = pane(10, label("CUSTOMIZE", "section-title"), row,
+                label("Looks only - no effect on stats. Click APPLY to save.", "hint-label"), customStatus, buttons);
+    }
+
+    private void openCustomize() {
+        draft = CharacterProfile.load();
+        customStatus.setText("");
+        refreshCustomize();
+        show(customizePane);
+    }
+
+    private void refreshCustomize() {
+        String[] text = {"OUTFIT: " + draft.outfit().toUpperCase(), "HEAD: " + draft.head().toUpperCase(), "FACE: " + draft.face().toUpperCase(),
+                "BACKPACK: " + (draft.backpack() ? "ON" : "OFF"), "GLOVES: " + (draft.gloves() ? "ON" : "OFF"),
+                "JACKET: " + colorName(draft.jacket()), "PANTS: " + colorName(draft.pants()), "ACCENT: " + colorName(draft.accent())};
+        for (int i = 0; i < 8; i++) {
+            customButtons[i].setText(text[i]);
+        }
+        customPreview.setImage(Cosmetics.sheet(draft));
+    }
+
+    private void applyCustomize() {
+        if (CharacterProfile.selectLoadout(draft)) {
+            customStatus.setText("Look saved - used in your next game");
+        } else {
+            customStatus.setText("Could not save the look - nothing changed");
+            draft = CharacterProfile.load();
+            refreshCustomize();
+        }
     }
 
     // =========================== আগের খেলার রেকর্ড ===========================

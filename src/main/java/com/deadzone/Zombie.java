@@ -25,7 +25,12 @@ public class Zombie extends Entity {
         RUNNER(2, 165, 26, 62, 15, 9, "zombie_runner.png", 3, 760, 0.25, 0.9),
         BRUTE(9, 55, 40, 88, 40, 26, "zombie_brute.png", 4, 600, 0.55, 0.9),
         SPITTER(4, 60, 28, 64, 25, 8, "zombie_walker.png", 3, 650, 0.30, 1.0),
-        BOSS(36, 70, 56, 112, 500, 30, "zombie_brute.png", 5, 560, 0.60, 1.3);
+        BOSS(36, 70, 56, 112, 500, 30, "zombie_brute.png", 5, 560, 0.60, 1.3),
+        // নতুন ধরন (Phase 5): শেষে যোগ, কারণ Ambush ordinal সেভ করে। ছবি = বিদ্যমান শিট + রঙের ছোপ
+        CRAWLER(2, 95, 34, 26, 12, 8, "zombie_walker.png", 2, 0, 0.30, 0.9),
+        ARMORED(12, 45, 34, 70, 45, 14, "zombie_walker.png", 3, 600, 0.45, 1.0),
+        EXPLODER(3, 110, 30, 62, 30, 6, "zombie_runner.png", 3, 700, 0.25, 0.9),
+        STALKER(4, 120, 26, 62, 30, 11, "zombie_runner.png", 3, 760, 0.25, 0.9);
 
         final int health;
         final double speed;
@@ -126,6 +131,16 @@ public class Zombie extends Entity {
     // সাধারণ জম্বির ঝাঁপ (walker surge)
     private double surgeAt = 2 + Math.random() * 4;
 
+    // নতুন ধরন: Exploder (ফিউজ ও বিস্ফোরণ), Stalker (অদৃশ্য ভাব), Armored (সামনে বর্ম)
+    private static final double EXPLODER_TRIGGER = 90;
+    private static final double EXPLODER_FUSE = 0.9;
+    private static final double STALKER_CLOAK_SPEED = 1.35;
+    private static final double ARMOR_FRONT_FACTOR = 0.4;      // সামনে থেকে লাগলে ক্ষতির ৪০%
+    private double fuse = 0;
+    private boolean pendingBlast = false;
+    private double playerDist = 1000;
+    private double revealTimer = 0;
+
     public Zombie(Type type, double x, double groundY, double speedMultiplier, double healthBonusMultiplier) {
         super(x, groundY - type.h, type.w, type.h);
         this.type = type;
@@ -196,6 +211,7 @@ public class Zombie extends Entity {
         flashTimer = flashTimer - dt;
         hitTimer = Math.max(0, hitTimer - dt);
         attackAnim = Math.max(0, attackAnim - dt);
+        revealTimer = Math.max(0, revealTimer - dt);
         pounceAnim = Math.max(0, pounceAnim - dt);
         time = time + dt;
         if (echoTimer > 0) {
@@ -207,6 +223,7 @@ public class Zombie extends Entity {
 
         double dx = player.getCenterX() - getCenterX();
         double dy = player.getCenterY() - getCenterY();
+        playerDist = Math.abs(dx);
         double target = 0;
         boolean busy = false;   // বিশেষ কাজে ব্যস্ত থাকলে সাধারণ লাফ দেয় না
 
@@ -233,6 +250,11 @@ public class Zombie extends Entity {
                         busy = true;
                     }
                 }
+                case EXPLODER -> {
+                    target = chase(dx);
+                    exploderAi(dt, dx);
+                }
+                case STALKER -> target = chase(dx) * (cloakAlpha() < 0.9 ? STALKER_CLOAK_SPEED : 1.0);
                 default -> target = chase(dx);
             }
         }
@@ -540,6 +562,38 @@ public class Zombie extends Entity {
         }
     }
 
+    // ---- নতুন ধরন ----
+    /** Exploder: কাছে এলে ফিউজ জ্বলে; ফিউজ শেষে একবার বিস্ফোরণের সংকেত */
+    private void exploderAi(double dt, double dx) {
+        if (fuse <= 0 && Math.abs(dx) < EXPLODER_TRIGGER) {
+            fuse = EXPLODER_FUSE;
+        } else if (fuse > 0) {
+            fuse -= dt;
+            if (fuse <= 0) {
+                pendingBlast = true;
+            }
+        }
+    }
+
+    public boolean isFusing() {
+        return fuse > 0;
+    }
+
+    /** ফিউজ শেষ হলে একবার true (Game জম্বিটিকে মেরে বিস্ফোরণ ঘটায়) */
+    public boolean takeBlast() {
+        boolean r = pendingBlast;
+        pendingBlast = false;
+        return r;
+    }
+
+    /** Stalker: দূরে প্রায় অদৃশ্য (০.৩), কাছে/আঘাত/আক্রমণের সময় পুরো দৃশ্যমান। অন্য ধরনে সবসময় ১.০ */
+    public double cloakAlpha() {
+        if (type != Type.STALKER || revealTimer > 0 || attackAnim > 0) {
+            return 1.0;
+        }
+        return Math.max(0.3, Math.min(1.0, 0.3 + (260 - playerDist) / 200.0));
+    }
+
     /** আক্রমণ করা যাবে কিনা; করলে বিরতি শুরু ও আক্রমণের অ্যানিমেশন চালু */
     public boolean tryAttack() {
         if (attackTimer <= 0) {
@@ -552,6 +606,10 @@ public class Zombie extends Entity {
 
     /** আঘাত লাগা: স্বাস্থ্য কমে, ধাক্কা খায়। মরলে true দেয়। */
     public boolean hit(int damage, double knockDirection, double knockStrength) {
+        if (type == Type.ARMORED && facingRight == (knockDirection < 0)) {
+            damage = Math.max(1, (int) Math.round(damage * ARMOR_FRONT_FACTOR));   // সামনে থেকে লাগলে বর্মে কমে; পেছন থেকে পুরো
+        }
+        revealTimer = 1.0;
         health = health - damage;
         flashTimer = 0.09;
         hitTimer = HIT_ANIM;
@@ -709,11 +767,18 @@ public class Zombie extends Entity {
         lean -= hitDir * 14 * hk;
         sy *= 1 - 0.08 * hk;
         sx *= 1 + 0.06 * hk;
+        if (type == Type.CRAWLER) {                  // নিচু ও চওড়া ভঙ্গি (একই স্প্রাইট চেপে)
+            sy *= 0.55;
+            sx *= 1.15;
+        }
 
         double footX = x + width / 2 + off;
         double footY = y + height + type.scale;
 
 
+        if (type == Type.STALKER) {
+            gc.setGlobalAlpha(cloakAlpha());
+        }
         gc.save();
         gc.translate(footX, footY);
         gc.rotate(lean);
@@ -781,6 +846,14 @@ public class Zombie extends Entity {
         switch (type) {
             case SPITTER:
                 return Color.rgb(90, 220, 40, 0.45);          // বিষাক্ত সবুজ
+            case CRAWLER:
+                return Color.rgb(120, 70, 30, 0.40);
+            case ARMORED:
+                return Color.rgb(140, 155, 175, 0.50);
+            case EXPLODER:
+                return fuse > 0 ? Color.rgb(255, 120, 0, 0.40 + 0.30 * Math.sin(time * 30)) : Color.rgb(220, 90, 30, 0.30);
+            case STALKER:
+                return Color.rgb(60, 70, 120, 0.35);
             case BOSS:
                 if (bossState == BossState.CHARGE_WINDUP) {
                     return Color.rgb(255, 40, 20, 0.35 + 0.25 * Math.sin(time * 25));
@@ -808,6 +881,7 @@ public class Zombie extends Entity {
                 double r = 6 + 10 * glow;
                 gc.fillOval(10 - r / 2, -drawH * 0.82 - r / 2, r, r);
             }
+} else if (type == Type.ARMORED) {            gc.setFill(Color.rgb(70, 78, 90));                 // বুকের ধাতব প্লেট            gc.fillRect(-11, -drawH * 0.64, 22, 20);            gc.setFill(Color.rgb(150, 162, 180));            gc.fillRect(-9, -drawH * 0.64 + 2, 18, 5);        } else if (type == Type.EXPLODER) {            gc.setFill(Color.rgb(170, 30, 30));                // বুকে বাঁধা বিস্ফোরক            gc.fillRect(-8, -drawH * 0.52, 16, 11);            gc.setFill(fuse > 0 && ((int) (time * 14)) % 2 == 0 ? Color.rgb(255, 255, 120) : Color.rgb(250, 190, 40));            gc.fillOval(-2, -drawH * 0.52 + 3, 5, 5);
         } else if (type == Type.BOSS) {
             // সোনালি মুকুট
             double top = -drawH - 2;

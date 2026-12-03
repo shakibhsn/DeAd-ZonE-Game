@@ -45,6 +45,12 @@ public class Game {
     private boolean showMissionPanel = true;
 
     private final List<Zombie> zombies = new ArrayList<>();
+    private final List<double[]> blasts = new ArrayList<>();   // Exploder বিস্ফোরণের সারি {x, y, গভীরতা}
+    private int blastDepth = 0;
+    private static final double BLAST_RADIUS = 110;
+    private static final int BLAST_PLAYER_DAMAGE = 25;
+    private static final int BLAST_ZOMBIE_DAMAGE = 6;
+    private static final int BLAST_CHAIN_DEPTH = 3;
     private final List<Bullet> bullets = new ArrayList<>();
     private final List<Spit> spits = new ArrayList<>();
     private final List<Corpse> corpses = new ArrayList<>();         // মরার অ্যানিমেশন চলছে এমন জম্বি (শুধু আঁকার জন্য)
@@ -111,6 +117,7 @@ public class Game {
         difficulty = newDifficulty;
         bestScore = best;
         zombies.clear();
+        blasts.clear();
         bullets.clear();
         spits.clear();
         corpses.clear();
@@ -163,6 +170,13 @@ public class Game {
 
     public int getWave() {
         return wave;
+    }
+
+    /** পরের ওয়েভ শুরু হওয়া পর্যন্ত বাকি সময়; বিরতি না থাকলে ০। */
+    public double getWaveCountdown() {
+        double cycle = Config.WAVE_SECONDS + Config.WAVE_GAP_SECONDS;
+        double elapsed = time % cycle;
+        return elapsed >= Config.WAVE_SECONDS ? cycle - elapsed : 0;
     }
 
     public int getKills() {
@@ -237,7 +251,8 @@ public class Game {
         }
 
         time = time + dt;
-        int newWave = baseWave() + (int) (time / Config.WAVE_SECONDS);
+        double waveCycle = Config.WAVE_SECONDS + Config.WAVE_GAP_SECONDS;
+        int newWave = baseWave() + (int) (time / waveCycle);
         if (newWave != wave) {
             wave = newWave;
             waveBanner = 2.5;
@@ -262,6 +277,7 @@ public class Game {
         updateStageBoss();
         updateSpits(dt);
         updateBullets(dt);
+        processBlasts();
         updatePickups(dt);
         updateStageItems(dt, input);          // generator E-key must be read before the crates see it
         updateBoxes(dt, input);
@@ -461,7 +477,7 @@ public class Game {
                     player.heal(8);
                     int pistol = player.addAmmo(AmmoType.PISTOL, 8);
                     missions.onAmmoCollected(pistol);
-                    showToast("Supplies collected  (+8 health, +8 ammo)");
+                    showToast("Supplies collected  (+" + player.scaledHeal(8) + " health, +" + player.scaledAmmo(8) + " ammo)");
                 }
             }
         }
@@ -855,6 +871,9 @@ public class Game {
 
         if (dead) {
             kills++;
+            if (z.getType() == Zombie.Type.EXPLODER && blasts.size() < 16) {
+                blasts.add(new double[]{z.getCenterX(), z.getCenterY(), blastDepth});
+            }
             missions.onKill(z.getType(), time);
             if (goals != null) {
                 goals.onKill(z.getType());
@@ -888,6 +907,12 @@ public class Game {
             // অনেক পেছনে ফেলে এলে মুছে দিই (তালিকা ভরে যাওয়া ঠেকাতে); বস কখনো মোছা হয় না
             if (!z.isBoss() && Math.abs(z.getCenterX() - player.getCenterX()) > 1500) {
                 zombies.remove(i);
+                continue;
+            }
+
+            // Exploder: ফিউজ শেষ = নিজে মরে বিস্ফোরণ ঘটায় (মৃত্যুর পথেই, একবারই)
+            if (z.takeBlast()) {
+                damageZombie(z, z.getHealth(), 0, 0, z.getCenterX(), z.getCenterY());
                 continue;
             }
 
@@ -976,13 +1001,16 @@ public class Game {
     }
 
     private void updateSpawning(double dt) {
-        spawnTimer = spawnTimer - dt;
+        boolean waveIntermission = getWaveCountdown() > 0;
+        if (!waveIntermission) {
+            spawnTimer = spawnTimer - dt;
+        }
         int maxAlive = Math.min(stage == null ? 28 : stage.zombieCap(), 4 + 2 * wave);
         if (getBoss() != null) {
             maxAlive = Math.min(maxAlive, Config.BOSS_MINION_LIMIT);   // বস থাকলে ভিড় কম: বসই মূল লড়াই
         }
 
-        if (spawnTimer <= 0) {
+        if (!waveIntermission && spawnTimer <= 0) {
             double interval = Math.max(0.6, 3.2 - 0.2 * (wave - 1)) * difficulty.spawnIntervalMultiplier
                     * (stage == null ? 1.0 : stage.spawnMult());
             spawnTimer = interval * (0.7 + random.nextDouble() * 0.6);
@@ -1014,10 +1042,28 @@ public class Game {
                 ? Math.min(35, 9 * (wave - 2)) : 0;
         int bruteW = wave >= 4 && !bossAlive && brutes < Math.min(3, 1 + (wave - 4) / 3)
                 ? Math.min(30, 6 * (wave - 3)) : 0;
-        int roll = random.nextInt(walkerW + runnerW + spitterW + bruteW);
+        // নতুন ধরন (Endless এ, ওয়েভ ৬ থেকে ধাপে ধাপে; কাম্পেইন স্টেজ অপরিবর্তিত)। এই ওজন ০ থাকলে আগের র‍্যান্ডম ডাকই চলে।
+        boolean endless = stage == null && !bossAlive;
+        int crawlerW = endless && wave >= 6 ? Math.min(25, 5 * (wave - 5)) : 0;
+        int armoredW = endless && wave >= 7 && countAlive(Zombie.Type.ARMORED) < 2 ? Math.min(15, 4 * (wave - 6)) : 0;
+        int exploderW = endless && wave >= 8 && countAlive(Zombie.Type.EXPLODER) < 3 ? Math.min(15, 3 * (wave - 7)) : 0;
+        int stalkerW = endless && wave >= 9 && countAlive(Zombie.Type.STALKER) < 2 ? Math.min(15, 3 * (wave - 8)) : 0;
+        int extraW = crawlerW + armoredW + exploderW + stalkerW;
+        int roll = random.nextInt(walkerW + runnerW + spitterW + bruteW + extraW);
 
         Zombie.Type type = Zombie.Type.WALKER;
-        if (roll >= walkerW + runnerW + spitterW) {
+        int extraRoll = roll - (walkerW + runnerW + spitterW + bruteW);
+        if (extraRoll >= 0) {
+            if (extraRoll < crawlerW) {
+                type = Zombie.Type.CRAWLER;
+            } else if (extraRoll < crawlerW + armoredW) {
+                type = Zombie.Type.ARMORED;
+            } else if (extraRoll < crawlerW + armoredW + exploderW) {
+                type = Zombie.Type.EXPLODER;
+            } else {
+                type = Zombie.Type.STALKER;
+            }
+        } else if (roll >= walkerW + runnerW + spitterW) {
             type = Zombie.Type.BRUTE;
         } else if (roll >= walkerW + runnerW) {
             type = Zombie.Type.SPITTER;
@@ -1067,6 +1113,32 @@ public class Game {
     }
 
     // ---------- গুলি ----------
+    /** Exploder বিস্ফোরণ: প্লেয়ার ও কাছের জম্বির ক্ষতি; শৃঙ্খল সর্বোচ্চ ৩ ধাপ, সারি দিয়ে চলে (রিকার্সন নেই) */
+    private void processBlasts() {
+        int guard = 0;
+        while (!blasts.isEmpty() && guard++ < 16) {
+            double[] b = blasts.remove(0);
+            int depth = (int) b[2];
+            sound.play("boss_stomp", 0.7);
+            addShake(0.6);
+            spawnBurst(b[0], b[1], 18, 260, Color.rgb(255, 160, 40));
+            spawnSmoke(b[0], b[1], 6);
+            if (Math.hypot(player.getCenterX() - b[0], player.getCenterY() - b[1]) < BLAST_RADIUS) {
+                hurtPlayer(BLAST_PLAYER_DAMAGE, b[0]);
+            }
+            if (depth < BLAST_CHAIN_DEPTH) {
+                blastDepth = depth + 1;
+                for (Zombie z : new ArrayList<>(zombies)) {
+                    if (zombies.contains(z) && Math.hypot(z.getCenterX() - b[0], z.getCenterY() - b[1]) < BLAST_RADIUS) {
+                        damageZombie(z, BLAST_ZOMBIE_DAMAGE, z.getCenterX() >= b[0] ? 1 : -1, 200, z.getCenterX(), z.getCenterY());
+                    }
+                }
+                blastDepth = 0;
+            }
+        }
+        blasts.clear();
+    }
+
     private void updateBullets(double dt) {
         for (int i = bullets.size() - 1; i >= 0; i--) {
             Bullet b = bullets.get(i);
@@ -1300,7 +1372,7 @@ public class Game {
                 return false;
             }
             player.heal(p.getAmount());
-            showToast("+" + p.getAmount() + " Health");
+            showToast("+" + player.scaledHeal(p.getAmount()) + " Health");
             return true;
         }
 

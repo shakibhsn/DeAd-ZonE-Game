@@ -145,7 +145,7 @@ public class HudLayoutTest {
             p.getWeapon().consumeOne();
 
             Game gb = endless(sound);                                  // boss on screen
-            set(gb, "time", 4 * Config.WAVE_SECONDS - 0.01); set(gb, "wave", 4);
+            set(gb, "time", 4 * (Config.WAVE_SECONDS + Config.WAVE_GAP_SECONDS) - 0.01); set(gb, "wave", 4);
             gb.update(DT, in);
             frame(gc, gb, in);
             check(tag + "boss bar + mission panel + top bar: no overlap", gb.getBoss() != null && overlaps() == null);

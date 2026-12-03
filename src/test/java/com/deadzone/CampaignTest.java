@@ -181,13 +181,13 @@ public class CampaignTest {
         g.reset(Settings.Difficulty.NORMAL, 0);
         check("reset() returns to Endless (stage cleared)", g.getStage() == null && !g.isStageComplete());
 
-        // Endless unaffected: boss still arrives on wave 5, cap 28 formula intact
+        // Endless: boss still arrives on wave 5 after the intermission, cap 28 formula intact
         Game e = fresh(sound);
         zombies(e).clear();
-        set(e, "time", 4 * Config.WAVE_SECONDS - 0.01);
+        set(e, "time", 4 * (Config.WAVE_SECONDS + Config.WAVE_GAP_SECONDS) - 0.01);
         set(e, "wave", 4);
         e.update(DT, new Input());
-        check("Endless: boss wave 5 still works exactly as before", e.getWave() == 5 && e.getBoss() != null && e.isBossWave());
+        check("Endless: boss wave 5 spawns correctly after the intermission", e.getWave() == 5 && e.getBoss() != null && e.isBossWave());
         Game c = fresh(sound);
         c.startStage(st.get(0), Settings.Difficulty.NORMAL, 0);
         set(c, "time", 0.0);

@@ -84,7 +84,7 @@ public class Phase2Test {
         Input in = new Input();
 
         // ---------- 1/2/3/6: stats distinct ----------
-        check("5 zombie types exist", Zombie.Type.values().length == 5);
+        check("5 original zombie types exist (Phase 5 appends new ones after BOSS)", Zombie.Type.values().length >= 5 && Zombie.Type.values()[4] == Zombie.Type.BOSS && Zombie.Type.valueOf("WALKER").ordinal() == 0);
         check("Tank much tougher+slower than Normal",
                 Zombie.Type.BRUTE.health >= 3 * Zombie.Type.WALKER.health && Zombie.Type.BRUTE.speed < Zombie.Type.WALKER.speed);
         check("Runner faster than Normal, weaker", Zombie.Type.RUNNER.speed > 2 * Zombie.Type.WALKER.speed && Zombie.Type.RUNNER.health < Zombie.Type.WALKER.health);
@@ -196,7 +196,20 @@ public class Phase2Test {
         // ---------- boss encounter ----------
         g = fresh(sound); p = g.getPlayer();
         check("no boss before wave 5", g.getBoss() == null);
-        set(g, "time", 4 * Config.WAVE_SECONDS - 0.01);
+        Game gap = fresh(sound);
+        zombies(gap).clear();
+        set(gap, "time", Config.WAVE_SECONDS);
+        set(gap, "spawnTimer", 0.0);
+        gap.update(DT, in);
+        check("five-second intermission keeps the current wave and shows its countdown",
+                gap.getWave() == 1 && gap.getWaveCountdown() > 4.9 && gap.getWaveCountdown() <= Config.WAVE_GAP_SECONDS
+                        && zombies(gap).isEmpty());
+        set(gap, "time", Config.WAVE_SECONDS + Config.WAVE_GAP_SECONDS - 0.01);
+        gap.update(DT, in);
+        check("next wave starts after the five-second intermission", gap.getWave() == 2 && gap.getWaveCountdown() == 0);
+
+        double waveCycle = Config.WAVE_SECONDS + Config.WAVE_GAP_SECONDS;
+        set(g, "time", 4 * waveCycle - 0.01);
         set(g, "wave", 4);
         g.update(DT, in);
         check("wave 5 reached", g.getWave() == 5);
@@ -206,11 +219,11 @@ public class Phase2Test {
         int boss5Hp = boss.getMaxHealth();
         // wave 4 no boss, wave 6 none: boss only when wave%5==0
         Game g6 = fresh(sound);
-        set(g6, "time", 5 * Config.WAVE_SECONDS - 0.01); set(g6, "wave", 5);
+        set(g6, "time", 5 * waveCycle - 0.01); set(g6, "wave", 5);
         g6.update(DT, in);
         check("no boss at wave 6", g6.getBoss() == null && !g6.isBossWave());
         Game g10 = fresh(sound);
-        set(g10, "time", 9 * Config.WAVE_SECONDS - 0.01); set(g10, "wave", 9);
+        set(g10, "time", 9 * waveCycle - 0.01); set(g10, "wave", 9);
         g10.update(DT, in);
         check("boss at wave 10 is tougher than wave 5", g10.getBoss() != null && g10.getBoss().getMaxHealth() > boss5Hp);
 
