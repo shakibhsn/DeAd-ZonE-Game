@@ -1,0 +1,75 @@
+{
+  "character": "player",
+  "animation": "idle",
+  "format": "PNG RGBA transparent",
+  "frame_size": {
+    "width": 96,
+    "height": 144
+  },
+  "frame_count": 4,
+  "layout": "horizontal left-to-right",
+  "frames": [
+    {
+      "file": "player_idle_1.png",
+      "x": 0,
+      "y": 0,
+      "w": 96,
+      "h": 144,
+      "source_crop": [
+        149,
+        7,
+        436,
+        686
+      ],
+      "baseline_y": 144
+    },
+    {
+      "file": "player_idle_2.png",
+      "x": 96,
+      "y": 0,
+      "w": 96,
+      "h": 144,
+      "source_crop": [
+        142,
+        11,
+        433,
+        687
+      ],
+      "baseline_y": 144
+    },
+    {
+      "file": "player_idle_3.png",
+      "x": 192,
+      "y": 0,
+      "w": 96,
+      "h": 144,
+      "source_crop": [
+        146,
+        7,
+        425,
+        686
+      ],
+      "baseline_y": 144
+    },
+    {
+      "file": "player_idle_4.png",
+      "x": 288,
+      "y": 0,
+      "w": 96,
+      "h": 144,
+      "source_crop": [
+        136,
+        9,
+        422,
+        687
+      ],
+      "baseline_y": 144
+    }
+  ],
+  "notes": [
+    "Derived from the approved visual concept.",
+    "Review visual consistency before production integration.",
+    "Use the game's existing animation timing.",
+    "Keep gameplay hitbox unchanged."
+  ]
+}
